@@ -13,6 +13,10 @@ export default navbar([
         link: "/python-basics/01-setup-and-first-code",
       },
       {
+        text: "💻 数据结构与计算机网络（必修加餐）",
+        link: "/python-basics/cs-data-structures",
+      },
+      {
         text: "② 大模型核心能力（06~11）",
         link: "/llm-core/06-llm-principles-and-tokens",
       },
@@ -33,6 +37,10 @@ export default navbar([
   {
     text: "排坑指南",
     link: "/agent-lab/llm-pitfalls-solutions",
+  },
+  {
+    text: "逻辑学导论",
+    link: "/logic-101/00-overview",
   },
   {
     text: "智能客服实战",

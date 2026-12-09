@@ -366,4 +366,178 @@ trace_log = {
 print("\\n4️⃣ 结构化 Trace 行车记录仪日志：")
 print(json.dumps(trace_log, ensure_ascii=False, indent=2))`,
   },
+
+  "cs-ds-perf": {
+    title: "动手试跑 DS-01：list vs set 查找速度对比 + deque 滑动窗口 + heapq Top-K 召回",
+    code: `import heapq
+import time
+from collections import deque
+
+# 1. 实测 O(n) 列表查找 vs O(1) 哈希集合查找（50,000 条知识库 ID）
+kb_list = [f"DOC-{i:06d}" for i in range(50000)]
+kb_set = set(kb_list)
+target = "DOC-049999"
+
+t0 = time.perf_counter()
+for _ in range(200):
+    _ = target in kb_list
+list_ms = (time.perf_counter() - t0) * 1000
+
+t0 = time.perf_counter()
+for _ in range(200):
+    _ = target in kb_set
+set_ms = (time.perf_counter() - t0) * 1000
+
+print("1️⃣ 查找 200 次耗时对比：")
+print(f"   list O(n) = {list_ms:.2f} ms | set O(1) = {set_ms:.4f} ms（快了约 {list_ms / max(set_ms, 0.0001):.0f} 倍！）")
+
+# 2. 双端队列 deque(maxlen=3)：一行代码实现 O(1) 滑动窗口记忆
+window = deque(maxlen=3)
+for turn in ["第1轮：你好", "第2轮：查订单", "第3轮：问运费", "第4轮：要退货"]:
+    window.append(turn)
+print(f"\\n2️⃣ deque 自动滑动窗口（只留最近 3 轮）：{list(window)}")
+
+# 3. 堆 heapq.nlargest：模拟 RAG 从海量片段里极速捞出相似度 Top-3
+rag_scores = [
+    (0.42, "关于公司简介"),
+    (0.93, "7天无理由退货核心条款"),
+    (0.61, "会员积分规则"),
+    (0.89, "质量问题商家承担往返运费"),
+    (0.77, "电子发票开具说明"),
+    (0.85, "未拆封数码产品退换细则"),
+]
+top3 = heapq.nlargest(3, rag_scores, key=lambda x: x[0])
+print("\\n3️⃣ heapq 极速捞出 RAG 相似度 Top-3：")
+for score, text in top3:
+    print(f"   [{score:.2f}] {text}")`,
+  },
+
+  "cs-ds-graph": {
+    title: "动手试跑 DS-02：用「栈」校验 JSON 括号 + 用「图 BFS」编排 Agent 工作流",
+    code: `from collections import deque
+
+# 1. 栈（LIFO 后进先出）：检查大模型输出的 JSON 括号是否成对闭合
+def is_brackets_valid(text: str) -> bool:
+    stack = []
+    pairs = {"}": "{", "]": "[", ")": "("}
+    for ch in text:
+        if ch in "{[(":
+            stack.append(ch)
+        elif ch in "}])":
+            if not stack or stack.pop() != pairs[ch]:
+                return False
+    return len(stack) == 0
+
+samples = [
+    '{"intent": "refund", "items": [{"id": 1}]}',
+    '{"intent": "refund", "items": [{"id": 1}]',  # 故意少一个 }
+]
+print("1️⃣ 用栈校验 JSON 括号闭合：")
+for s in samples:
+    print(f"   {'✅ 合法' if is_brackets_valid(s) else '❌ 残缺'} -> {s}")
+
+# 2. 有向图（Graph）+ 广度优先遍历（BFS）：模拟 LangGraph / Dify 工作流调度顺序
+workflow_graph = {
+    "用户输入": ["意图分诊"],
+    "意图分诊": ["RAG 查政策", "SQL 查订单"],
+    "RAG 查政策": ["大模型汇总"],
+    "SQL 查订单": ["大模型汇总"],
+    "大模型汇总": ["合规安检"],
+    "合规安检": [],
+}
+
+def run_bfs(graph: dict, start: str) -> list:
+    visited = {start}
+    queue = deque([start])
+    order = []
+    while queue:
+        node = queue.popleft()
+        order.append(node)
+        for nxt in graph.get(node, []):
+            if nxt not in visited:
+                visited.add(nxt)
+                queue.append(nxt)
+    return order
+
+print("\\n2️⃣ 用有向图 BFS 跑通 Agent 工作流节点顺序：")
+print("   -> ".join(run_bfs(workflow_graph, "用户输入")))`,
+  },
+
+  "cs-net-http": {
+    title: "动手试跑 NET-01：剖析 HTTP API 请求与状态码自动重试策略",
+    code: `import json
+
+# 1. 构造一条标准调用大模型 API 的 HTTP POST 请求结构
+http_request = {
+    "method": "POST",
+    "url": "https://api.example-llm.com/v1/chat/completions",
+    "headers": {
+        "Authorization": "Bearer <YOUR_API_KEY>",
+        "Content-Type": "application/json",
+    },
+    "body": {
+        "model": "deepseek-chat",
+        "temperature": 0.2,
+        "messages": [{"role": "user", "content": "用一句话解释什么是 HTTP 状态码 429"}],
+    },
+}
+
+print("1️⃣ 发往大模型的标准 HTTP POST 报文核心字段：")
+print(f"   {http_request['method']} {http_request['url']}")
+print(f"   Headers: {json.dumps(http_request['headers'], ensure_ascii=False)}")
+print(f"   Body:    {json.dumps(http_request['body'], ensure_ascii=False)}\\n")
+
+# 2. 生产级 HTTP 状态码分诊与指数退避重试决策器
+def handle_http_status(status_code: int, attempt: int = 1) -> str:
+    if status_code == 200:
+        return "✅ 200 OK：请求成功，直接解析 JSON 响应。"
+    if status_code == 401:
+        return "❌ 401 Unauthorized：API Key 填错或过期，切勿重试，请立即核对密钥！"
+    if status_code == 404:
+        return "❌ 404 Not Found：接口路径或模型名拼错了，请检查 base_url 和 model。"
+    if status_code == 429:
+        wait_sec = 2 ** attempt  # 指数退避：2s -> 4s -> 8s
+        return f"⏳ 429 Too Many Requests：触发限流！采用指数退避，等待 {wait_sec} 秒后第 {attempt + 1} 次重试。"
+    if status_code in (500, 502, 503, 504):
+        wait_sec = 2 ** attempt
+        return f"🔄 {status_code} 服务端临时故障/网关超时：等待 {wait_sec} 秒后重试或切换备用模型。"
+    return f"⚠️ 其他状态码 {status_code}：记录日志并人工排查。"
+
+print("2️⃣ 常见大模型接口状态码自动决策演示：")
+for code, retry in [(200, 1), (401, 1), (429, 1), (429, 2), (504, 1)]:
+    print("  ", handle_http_status(code, retry))`,
+  },
+
+  "cs-net-sse": {
+    title: "动手试跑 NET-02：亲手解析大模型 SSE 流式打字机报文（data: ...）",
+    code: `import json
+
+# 模拟大模型服务器通过 SSE（text/event-stream）逐块推过来的真实原始报文
+raw_sse_stream = [
+    'data: {"choices": [{"delta": {"content": "你好"}}]}',
+    'data: {"choices": [{"delta": {"content": "！流式输出"}}]}',
+    'data: {"choices": [{"delta": {"content": "底层靠的就是 "}}]}',
+    'data: {"choices": [{"delta": {"content": "HTTP 长连接 + SSE 协议。"}}]}',
+    'data: [DONE]',
+]
+
+print("📡 开始逐帧接收并解析 SSE 数据流：\\n")
+full_reply = ""
+
+for idx, line in enumerate(raw_sse_stream, start=1):
+    if not line.startswith("data: "):
+        continue
+    payload = line[6:].strip()
+
+    if payload == "[DONE]":
+        print(f"  [帧 {idx}] 收到结束信号 [DONE]，安全关闭流！")
+        break
+
+    chunk = json.loads(payload)
+    delta_text = chunk["choices"][0]["delta"].get("content", "")
+    full_reply += delta_text
+    print(f"  [帧 {idx}] 吐出增量片段：{delta_text!r}  ->  当前屏幕文字：{full_reply}")
+
+print(f"\\n✅ 完整拼接结果：{full_reply}")`,
+  },
 };

@@ -60,6 +60,20 @@ export default sidebar({
         "03-functions-files-and-web.md",
         "04-oop-errors-and-http.md",
         "05-pandas-and-git.md",
+      ],
+    },
+    {
+      text: "计算机基础必修加餐",
+      collapsible: false,
+      children: [
+        "cs-data-structures.md",
+        "cs-computer-networks.md",
+      ],
+    },
+    {
+      text: "新手急救与速查词典",
+      collapsible: false,
+      children: [
         "troubleshooting-guide.md",
         "glossary.md",
       ],
@@ -133,6 +147,27 @@ export default sidebar({
         "27-cs-agent-and-ui.md",
         "28-cs-run-and-next-steps.md",
         "github-pages-guide.md",
+      ],
+    },
+  ],
+
+  // 分区 6：逻辑学导论（第15版）大白话精讲课程
+  "/logic-101/": [
+    {
+      text: "课程导读与路线图",
+      collapsible: false,
+      children: [
+        "00-overview.md",
+      ],
+    },
+    {
+      text: "第一部分：逻辑与语言（已上线）",
+      collapsible: false,
+      children: [
+        "01-basic-concepts.md",
+        "02-analyzing-arguments.md",
+        "03-language-and-definitions.md",
+        "04-fallacies.md",
       ],
     },
   ],

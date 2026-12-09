@@ -29,8 +29,9 @@ features:
 
 <RoadmapMap />
 
-## 实用速查与手机端技巧
+## 实用速查与扩展通识课
 
+- [🧠 通识必修：《逻辑学导论（第15版）》大白话精讲（已上线第一部分第 1~4 章）](/logic-101/00-overview.md)
 - [专题精讲：大白话搞懂 ReAct 循环与 Harness（马具工程）](/agent-lab/react-and-harness.md)
 - [排坑手册：大模型应用 8 大常见问题与工程解决方案（幻觉 / JSON 格式 / 死循环）](/agent-lab/llm-pitfalls-solutions.md)
 - [附录 A：新手常见报错急救与国内镜像源](/python-basics/troubleshooting-guide.md)

@@ -1,27 +1,15 @@
 <template>
   <div class="ai-assistant-root">
-    <!-- 底部简洁纯白悬浮条：打卡 + AI 助手（iPhone 16 Pro 安全区适配） -->
+    <!-- 底部简洁悬浮头像按钮：AI 助手（iPhone 16 Pro 安全区适配） -->
     <div v-if="!isOpen" class="ai-fab-bar">
-      <button
-        v-if="isChapterPage"
-        type="button"
-        :class="['checkin-fab', { done: isCurrentDone }]"
-        @click="toggleCurrentChapterDone"
-        :title="isCurrentDone ? '取消本篇已掌握标记' : '标记本篇已掌握并同步首页进度'"
-      >
-        <span>{{ isCurrentDone ? "✅ 已掌握" : "○ 标记已学" }}</span>
-        <span class="checkin-count">{{ doneList.length }}/28</span>
-      </button>
-
       <button
         type="button"
         class="ai-fab"
         @click="isOpen = true"
+        aria-label="打开 AI 学习助手"
         title="打开纯前端真实 AI 学习助手（零后端）"
       >
-        <span>🤖</span>
-        <span>AI 助手</span>
-        <span class="ai-fab-dot"></span>
+        <span class="ai-fab-avatar">🤖</span>
       </button>
     </div>
 
@@ -228,7 +216,6 @@ interface MessageItem {
 
 const STORAGE_CFG_KEY = "py_llm_study_ai_cfg_v1";
 const STORAGE_MSG_KEY = "py_llm_study_ai_msgs_v1";
-const DONE_KEY = "py_llm_study_done_chapters_v1";
 const LAST_KEY = "py_llm_study_last_chapter_v1";
 
 const route = useRoute();
@@ -245,10 +232,7 @@ const pendingImgName = ref<string | null>(null);
 
 const currentPageTitle = ref("");
 const currentPageExcerpt = ref("");
-const doneList = ref<string[]>([]);
-
 const isChapterPage = computed(() => /\/\d{2}-/.test(route.path));
-const isCurrentDone = computed(() => doneList.value.includes(route.path));
 
 const features = reactive({
   rag: true,
@@ -339,19 +323,6 @@ function syncCurrentPageContext() {
   });
 }
 
-function toggleCurrentChapterDone() {
-  if (!isChapterPage.value) return;
-  const idx = doneList.value.indexOf(route.path);
-  if (idx >= 0) {
-    doneList.value.splice(idx, 1);
-  } else {
-    doneList.value.push(route.path);
-  }
-  if (typeof window !== "undefined") {
-    localStorage.setItem(DONE_KEY, JSON.stringify(doneList.value));
-    window.dispatchEvent(new Event("study-progress-updated"));
-  }
-}
 
 function maskPII(text: string): { masked: string; changed: boolean } {
   const out = text
@@ -646,7 +617,7 @@ async function runLocalDemoEngine(
     reply =
       `用最简单的大白话帮你抓一下 **《${currentPageTitle.value}》** 的重点：\n\n` +
       `📌 **核心一句话**：${top ? top.summary : currentPageExcerpt.value.slice(0, 140)}\n\n` +
-      `✅ **零基础学习建议**：先别死背代码语法，先看懂本章的图解/生活类比，再把对应的一个小案例跑通，最后点底部「✅ 标记已学」打卡即可！`;
+      `✅ **零基础学习建议**：先别死背代码语法，先看懂本章的图解/生活类比，再把对应的一个小案例跑通，最后把对应的小案例跑通、并通过阶段自测即可！`;
   } else if (imgName) {
     reply = `已收到图片 \`${imgName}\`！在「⚙️ 模型」填入支持多模态的 API Key（如通义千问 \`qwen-vl-plus\`）即可体验浏览器直连看图识字和报错截图排障。`;
   } else if (features.tools && (query.includes("Token") || query.includes("token") || query.includes("多少钱") || query.includes("估算"))) {
@@ -691,8 +662,6 @@ onMounted(() => {
       const parsed = JSON.parse(savedMsgs);
       if (Array.isArray(parsed) && parsed.length) messages.value = parsed;
     }
-    const savedDone = localStorage.getItem(DONE_KEY);
-    if (savedDone) doneList.value = JSON.parse(savedDone);
   } catch {
     // 忽略
   }
@@ -715,52 +684,28 @@ onMounted(() => {
   gap: 8px;
 }
 
-.checkin-fab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 14px;
-  min-height: 44px;
-  border-radius: 999px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  color: #334155;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
-}
-.checkin-fab.done {
-  border-color: #a7f3d0;
-  background: #ecfdf5;
-  color: #047857;
-}
-.checkin-count {
-  font-size: 11.5px;
-  color: #64748b;
-  font-weight: 500;
-}
-
 .ai-fab {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 10px 16px;
-  min-height: 44px;
-  border-radius: 999px;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
   border: 1px solid #2563eb;
   background: #2563eb;
   color: #ffffff;
-  font-size: 13.5px;
-  font-weight: 600;
   cursor: pointer;
   box-shadow: 0 6px 20px rgba(37, 99, 235, 0.28);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
-.ai-fab-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #34d399;
+.ai-fab:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(37, 99, 235, 0.36);
+}
+.ai-fab-avatar {
+  font-size: 22px;
+  line-height: 1;
 }
 
 .ai-drawer {

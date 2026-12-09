@@ -72,6 +72,7 @@ const TIERS: RoadTier[] = [
     desc: "零基础打牢语法、API、提示词与知识库检索",
     nodes: [
       { code: "01-05", title: "Python 基石与工具", tip: "环境、语法、类与异常、httpx、Pandas/Git", path: "/python-basics/01-setup-and-first-code.html", prio: "A" },
+      { code: "CS 基础", title: "数据结构与计算机网络", tip: "Big O、哈希/堆/图、HTTP/HTTPS、SSE 流式与排障", path: "/python-basics/cs-data-structures.html", prio: "A" },
       { code: "06-08", title: "API、流式与结构化", tip: "Token 原理、流式打字机、Prompt 与 JSON 强校验", path: "/llm-core/06-llm-principles-and-tokens.html", prio: "A" },
       { code: "09-11", title: "推理/多模态/Ollama/UI", tip: "深度思考模型、看图识字、本地部署与聊天网页", path: "/llm-core/09-thinking-and-multimodal.html", prio: "B" },
       { code: "12-14", title: "文档解析与混合 RAG", tip: "PDF 清洗、向量切块、BM25+向量与 Rerank 精排", path: "/rag-data/12-document-parsing.html", prio: "A" },

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RAG 检索增强生成动态流程图解</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: #ffffff; color: #0f172a; padding: 16px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px;
+  }
+  .step-indicator { font-size: 13px; font-weight: 700; color: #1d4ed8; }
+  .btns { display: flex; gap: 8px; }
+  button {
+    border: 1px solid #cbd5e1; background: #ffffff; color: #334155;
+    padding: 6px 12px; border-radius: 7px; font-size: 12px; cursor: pointer; transition: all 0.2s;
+  }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #ffffff; font-weight: 600; }
+  button:hover { border-color: #2563eb; }
+
+  .stage { display: grid; grid-template-columns: 1.05fr 1.25fr 1.15fr; gap: 12px; }
+  @media (max-width: 720px) { .stage { grid-template-columns: 1fr; } }
+
+  .col {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;
+    padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .col.active { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,0.12); background: #ffffff; }
+  .col-title { font-size: 12px; font-weight: 700; color: #475569; }
+
+  .chunk {
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 7px;
+    padding: 8px 10px; font-size: 12px; line-height: 1.5; color: #334155;
+    opacity: 0.55; transform: scale(0.99); transition: all 0.35s ease;
+  }
+  .chunk.visible { opacity: 1; transform: scale(1); }
+  .chunk.hit {
+    border-color: #10b981; background: #ecfdf5; color: #064e3b;
+    box-shadow: 0 2px 10px rgba(16,185,129,0.15);
+  }
+  .chunk-meta { font-size: 10.5px; color: #2563eb; margin-bottom: 3px; font-family: monospace; font-weight: 600; }
+
+  svg { width: 100%; height: 210px; background: #ffffff; border-radius: 8px; border: 1px solid #cbd5e1; }
+
+  .prompt-box {
+    background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px;
+    padding: 9px 10px; font-size: 11.5px; line-height: 1.5; min-height: 100px;
+    white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, monospace; color: #334155;
+  }
+  .answer-box {
+    background: #ecfdf5; border: 1px solid #6ee7b7; border-radius: 8px;
+    padding: 9px 10px; font-size: 12.5px; line-height: 1.55; min-height: 80px;
+    color: #065f46; opacity: 0.3; transition: opacity 0.4s;
+  }
+  .answer-box.show { opacity: 1; }
+
+  .desc {
+    background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px;
+    padding: 10px 14px; font-size: 13px; line-height: 1.55; color: #1e3a8a;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="toolbar">
+    <div class="step-indicator" id="stepTitle">步骤 1 / 5：离线文档切分（Chunking）</div>
+    <div class="btns">
+      <button id="prevBtn">← 上一步</button>
+      <button id="nextBtn" class="primary">下一步 →</button>
+      <button id="autoBtn">▶ 自动演示</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="col" id="col1">
+      <div class="col-title">① 知识库文档切片</div>
+      <div class="chunk" id="ch0">
+        <div class="chunk-meta">Chunk #1 [退换货政策]</div>
+        商品签收 7 日内支持无理由退货，质量问题退货运费由商家承担。
+      </div>
+      <div class="chunk" id="ch1">
+        <div class="chunk-meta">Chunk #2 [运费规则]</div>
+        非质量问题退货时，若已购买运费险可抵扣首重运费，否则由买家承担。
+      </div>
+      <div class="chunk" id="ch2">
+        <div class="chunk-meta">Chunk #3 [会员积分]</div>
+        每消费 10 元可累计 1 积分，积分可在商城兑换优惠券。
+      </div>
+    </div>
+
+    <div class="col" id="col2">
+      <div class="col-title">② 向量空间语义搜索（按意思找资料）</div>
+      <svg viewBox="0 0 280 210" id="vecSvg">
+        <line x1="25" y1="185" x2="260" y2="185" stroke="#cbd5e1" stroke-width="1.2"/>
+        <line x1="25" y1="185" x2="25" y2="16" stroke="#cbd5e1" stroke-width="1.2"/>
+        <text x="200" y="202" fill="#64748b" font-size="10">语义维度 X</text>
+        <text x="6" y="13" fill="#64748b" font-size="10">维度 Y</text>
+
+        <line id="sim1" x1="110" y1="74" x2="88" y2="58" stroke="#059669" stroke-width="2" stroke-dasharray="4 3" opacity="0"/>
+        <line id="sim2" x1="110" y1="74" x2="142" y2="92" stroke="#059669" stroke-width="2" stroke-dasharray="4 3" opacity="0"/>
+        <text id="score1" x="58" y="44" fill="#047857" font-size="10" font-weight="bold" opacity="0">cos=0.92</text>
+        <text id="score2" x="148" y="84" fill="#047857" font-size="10" font-weight="bold" opacity="0">cos=0.87</text>
+
+        <g id="pt0" opacity="0">
+          <circle cx="88" cy="58" r="8" fill="#2563eb"/>
+          <text x="48" y="78" fill="#1d4ed8" font-size="10" font-weight="600">#1 退货政策</text>
+        </g>
+        <g id="pt1" opacity="0">
+          <circle cx="142" cy="92" r="8" fill="#2563eb"/>
+          <text x="148" y="110" fill="#1d4ed8" font-size="10" font-weight="600">#2 运费规则</text>
+        </g>
+        <g id="pt2" opacity="0">
+          <circle cx="220" cy="154" r="8" fill="#7c3aed"/>
+          <text x="192" y="174" fill="#6d28d9" font-size="10" font-weight="600">#3 会员积分</text>
+        </g>
+        <g id="ptQ" opacity="0">
+          <circle cx="110" cy="74" r="9" fill="#e11d48"/>
+          <text x="72" y="98" fill="#be123c" font-size="10" font-weight="bold">★ 用户提问</text>
+        </g>
+      </svg>
+      <div style="font-size:11.5px; color:#334155; line-height:1.4;">
+        用户提问：「<b>不是质量问题退货，运费谁出？</b>」
+      </div>
+    </div>
+
+    <div class="col" id="col3">
+      <div class="col-title">③ 组装 Prompt 与 AI 生成</div>
+      <div class="prompt-box" id="promptBox">等待召回参考资料...</div>
+      <div class="answer-box" id="answerBox">
+        <b>AI 回答：</b><br/>
+        根据《退换货政策》与《运费规则》，非质量问题退货时，如果您已购买运费险可抵扣首重运费，未购买则由买家自行承担运费。
+      </div>
+    </div>
+  </div>
+
+  <div class="desc" id="descBox"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil(((document.querySelector(".wrap") || document.body.firstElementChild)?.getBoundingClientRect().height || 420) + 36) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap") || document.body.firstElementChild || document.body);
+
+const steps = [
+  {
+    title: "步骤 1 / 5：离线文档切分（Chunking）",
+    desc: "AI 一次读不了整本几百页的手册，我们先把知识库切成 300~500 字的独立小卡片（Chunk）。",
+    apply() {
+      setActive(1); showChunks([0,1,2], []); showPts([], false);
+      setPrompt("等待向量化与检索..."); setAnswer(false);
+    }
+  },
+  {
+    title: "步骤 2 / 5：Embedding 向量化入库",
+    desc: "把每段文字转成一串代表意思的数字坐标存入资料库。意思相近的文字（#1 退货、#2 运费）距离很近，无关的 #3 积分离得很远。",
+    apply() {
+      setActive(2); showChunks([0,1,2], []); showPts(["pt0","pt1","pt2"], false);
+      setPrompt("知识库坐标索引已建好，随时可以按意思查找！"); setAnswer(false);
+    }
+  },
+  {
+    title: "步骤 3 / 5：用户提问转坐标 + 找最近的 2 块（Top-K）",
+    desc: "用户提问到来后，同样转成坐标（红点 ★），计算相似度，快速找到距离最近的 2 个文档块（#1 和 #2），自动忽略无关的 #3。",
+    apply() {
+      setActive(2); showChunks([0,1,2], [0,1]); showPts(["pt0","pt1","pt2","ptQ"], true);
+      setPrompt("已命中 Top-2 文档块：\n- Chunk #1 (cos=0.92)\n- Chunk #2 (cos=0.87)"); setAnswer(false);
+    }
+  },
+  {
+    title: "步骤 4 / 5：把找到的参考资料塞进提示词",
+    desc: "把找到的 #1 和 #2 拼接进提示词，并严格要求 AI「只能照着以下资料回答，不许瞎编」——这就是开卷考试的精髓。",
+    apply() {
+      setActive(3); showChunks([0,1,2], [0,1]); showPts(["pt0","pt1","pt2","ptQ"], true);
+      setPrompt("[参考资料]\n1. 签收7日内无理由退货，质量问题商家担运费。\n2. 非质量问题有运费险抵扣首重，否则买家承担。\n\n[用户问题]\n不是质量问题退货，运费谁出？");
+      setAnswer(false);
+    }
+  },
+  {
+    title: "步骤 5 / 5：AI 基于参考资料写出准确答案",
+    desc: "AI 阅读参考资料后整理出准确、自然、有理有据的回答，彻底解决私有资料「不知道」和「胡编乱造」两大难题！",
+    apply() {
+      setActive(3); showChunks([0,1,2], [0,1]); showPts(["pt0","pt1","pt2","ptQ"], true);
+      setPrompt("[参考资料]\n1. 签收7日内无理由退货，质量问题商家担运费。\n2. 非质量问题有运费险抵扣首重，否则买家承担。\n\n[用户问题]\n不是质量问题退货，运费谁出？");
+      setAnswer(true);
+    }
+  }
+];
+
+let cur = 0, timer = null;
+function setActive(n) { [1,2,3].forEach(i => document.getElementById("col"+i).classList.toggle("active", i === n)); }
+function showChunks(vis, hits) {
+  [0,1,2].forEach(i => {
+    const el = document.getElementById("ch"+i);
+    el.classList.toggle("visible", vis.includes(i));
+    el.classList.toggle("hit", hits.includes(i));
+  });
+}
+function showPts(ids, showSim) {
+  ["pt0","pt1","pt2","ptQ"].forEach(id => document.getElementById(id).setAttribute("opacity", ids.includes(id) ? "1" : "0"));
+  ["sim1","sim2","score1","score2"].forEach(id => document.getElementById(id).setAttribute("opacity", showSim ? "1" : "0"));
+}
+function setPrompt(txt) { document.getElementById("promptBox").textContent = txt; }
+function setAnswer(show) { document.getElementById("answerBox").classList.toggle("show", show); }
+
+function render() {
+  document.getElementById("stepTitle").textContent = steps[cur].title;
+  document.getElementById("descBox").textContent = steps[cur].desc;
+  steps[cur].apply();
+  notifyHeight();
+}
+function stopAuto() { if (timer) { clearInterval(timer); timer = null; document.getElementById("autoBtn").textContent = "▶ 自动演示"; } }
+document.getElementById("prevBtn").onclick = () => { stopAuto(); cur = (cur - 1 + steps.length) % steps.length; render(); };
+document.getElementById("nextBtn").onclick = () => { stopAuto(); cur = (cur + 1) % steps.length; render(); };
+document.getElementById("autoBtn").onclick = () => {
+  if (timer) { stopAuto(); return; }
+  document.getElementById("autoBtn").textContent = "⏸ 暂停演示";
+  timer = setInterval(() => { cur = (cur + 1) % steps.length; render(); }, 2200);
+};
+render();
+</script>
+</body>
+</html>

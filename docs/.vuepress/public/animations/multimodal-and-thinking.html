@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>普通模型 vs 推理模型 vs 多模态模型对比动画</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: #ffffff; color: #0f172a; padding: 16px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px;
+  }
+  .title { font-size: 13px; font-weight: 700; color: #1d4ed8; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    border: 1px solid #cbd5e1; background: #ffffff; color: #334155;
+    padding: 6px 12px; border-radius: 7px; font-size: 12px; cursor: pointer; font-weight: 500;
+    transition: all 0.2s;
+  }
+  button.active { background: #2563eb; border-color: #2563eb; color: #ffffff; font-weight: 600; }
+
+  .stage {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px;
+    display: grid; grid-template-columns: 1fr 1.2fr 1.1fr; gap: 12px; align-items: stretch;
+  }
+  @media (max-width: 720px) { .stage { grid-template-columns: 1fr; } }
+
+  .box {
+    background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .box-h { font-size: 12px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.3px; }
+  .pill {
+    display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    width: fit-content;
+  }
+  .pill-blue { background: #dbeafe; color: #1d4ed8; }
+  .pill-purple { background: #ede9fe; color: #6d28d9; }
+  .pill-green { background: #d1fae5; color: #047857; }
+  .pill-amber { background: #fef3c7; color: #b45309; }
+
+  .content { font-size: 12.5px; line-height: 1.6; color: #1e293b; }
+  .think-box {
+    background: #faf5ff; border: 1px dashed #c4b5fd; border-radius: 6px; padding: 8px 10px;
+    font-size: 12px; color: #5b21b6; line-height: 1.55;
+  }
+  .img-mock {
+    background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px;
+    font-size: 11.5px; color: #334155; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .tip {
+    background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 10px 12px;
+    font-size: 12.5px; color: #1e40af; line-height: 1.55;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="title">切换三种主流模型，看输入、思考过程与输出有何不同</div>
+    <div class="tabs">
+      <button id="btn-chat" class="active">1. 普通对话模型</button>
+      <button id="btn-think">2. 推理模型（Thinking）</button>
+      <button id="btn-mm">3. 多模态模型（看图识字）</button>
+    </div>
+  </div>
+
+  <div class="stage" id="stage"></div>
+  <div class="tip" id="tip"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil(((document.querySelector(".wrap") || document.body.firstElementChild)?.getBoundingClientRect().height || 420) + 36) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap") || document.body.firstElementChild || document.body);
+
+const modes = {
+  chat: {
+    inPill: '<span class="pill pill-blue">纯文字输入</span>',
+    inHtml: '<div class="content">「帮我写一段热情的 618 促销短信，50 字以内，主打降噪耳机立减 200 元。」</div>',
+    midPill: '<span class="pill pill-blue">直接吐字（毫秒级响应）</span>',
+    midHtml: '<div class="content">不需要长时间打草稿，模型直接按概率一个词接一个词流式输出，速度极快、成本最低。</div>',
+    outPill: '<span class="pill pill-green">最终回答</span>',
+    outHtml: '<div class="content">【618 狂欢】明星款降噪耳机直降 200 元！沉浸好声音，限时抢购，点击立即领券下单～</div>',
+    tip: '<strong>适用场景与提示词秘诀：</strong>日常聊天、文案润色、信息抽取、客服 FAQ 首选普通对话模型。写提示词时建议明确角色、步骤和输出格式。'
+  },
+  think: {
+    inPill: '<span class="pill pill-purple">复杂逻辑题输入</span>',
+    inHtml: '<div class="content">「满 300 减 50 和全场 8.5 折不能叠加，我购物车有 380 元商品，再凑单 20 元凑满 400 划算，还是直接打 8.5 折划算？」</div>',
+    midPill: '<span class="pill pill-purple">先在草稿纸里隐式思考（reasoning_content）</span>',
+    midHtml: '<div class="think-box">思考中…<br>方案 A（直接满减）：380 - 50 = 330 元<br>方案 B（直接 8.5 折）：380 × 0.85 = 323 元<br>方案 C（凑单 20 元到 400）：若仅满 300 减 50 仍减 50 → 400 - 50 = 350 元（多花钱）<br>结论：323 元最便宜！</div>',
+    outPill: '<span class="pill pill-green">验算后的最终回答</span>',
+    outHtml: '<div class="content"><strong>直接选 8.5 折最划算，实付 323 元。</strong><br>满减需付 330 元，凑单到 400 元如果只触发一档满减则要付 350 元，反而不划算。</div>',
+    tip: '<strong>适用场景与提示词秘诀：</strong>数学算账、复杂代码排错、严谨规则审查用推理模型（如 DeepSeek-R1）。<strong>注意：</strong>给推理模型写提示词要“直接说清目标和约束”，不要强行教它“第一步、第二步怎么想”，反而会限制它自己验算。'
+  },
+  mm: {
+    inPill: '<span class="pill pill-amber">图片 + 文字混合输入</span>',
+    inHtml: '<div class="img-mock">📷 [发票照片.jpg]<br>抬头：星辰科技有限公司<br>项目：降噪耳机 Pro<br>金额：¥ 1,299.00<br>日期：2026-11-18</div><div class="content" style="margin-top:6px;">文字提问：「帮我提取金额和日期，转成 JSON。」</div>',
+    midPill: '<span class="pill pill-amber">视觉编码器看图 → 理解版面</span>',
+    midHtml: '<div class="content">模型把图片切成视觉块，直接识别照片里的文字、表格、印章和排版位置，不需要自己再拼装复杂的传统 OCR 流程。</div>',
+    outPill: '<span class="pill pill-green">结构化识别结果</span>',
+    outHtml: '<div class="img-mock">{"company": "星辰科技有限公司", "item": "降噪耳机 Pro", "amount": 1299.00, "date": "2026-11-18"}</div>',
+    tip: '<strong>适用场景与提示词秘诀：</strong>发票报销识别、快递单拍照查单、截图报错诊断、商品图打标签，用多模态模型（如 Qwen-VL / GPT-4o / Gemini）一步到位。'
+  }
+};
+
+function render(key) {
+  const m = modes[key];
+  document.getElementById("stage").innerHTML = `
+    <div class="box"><div class="box-h">① 你发给 AI 的内容</div>${m.inPill}${m.inHtml}</div>
+    <div class="box"><div class="box-h">② 模型大脑内部处理</div>${m.midPill}${m.midHtml}</div>
+    <div class="box"><div class="box-h">③ 返回给你的结果</div>${m.outPill}${m.outHtml}</div>
+  `;
+  document.getElementById("tip").innerHTML = m.tip;
+  ["chat", "think", "mm"].forEach(k => {
+    document.getElementById("btn-" + k).classList.toggle("active", k === key);
+  });
+  notifyHeight();
+}
+
+document.getElementById("btn-chat").onclick = () => render("chat");
+document.getElementById("btn-think").onclick = () => render("think");
+document.getElementById("btn-mm").onclick = () => render("mm");
+render("chat");
+</script>
+</body>
+</html>

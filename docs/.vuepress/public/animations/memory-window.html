@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>多轮对话 Memory 策略对比动画</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: #ffffff; color: #0f172a; padding: 16px;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .top {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px;
+  }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab {
+    padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1;
+    background: #ffffff; color: #334155; font-size: 12px; cursor: pointer;
+  }
+  .tab.active { background: #2563eb; border-color: #2563eb; color: #ffffff; font-weight: 600; }
+  .actions { display: flex; gap: 8px; }
+  .btn {
+    padding: 6px 12px; border-radius: 7px; border: 1px solid #10b981;
+    background: #ecfdf5; color: #047857; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .btn.reset { border-color: #cbd5e1; background: #ffffff; color: #475569; }
+
+  .meter-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; }
+  .meter-head { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 6px; color: #334155; }
+  .meter-track { height: 14px; background: #ffffff; border-radius: 999px; overflow: hidden; border: 1px solid #cbd5e1; }
+  .meter-fill { height: 100%; border-radius: 999px; transition: width 0.35s ease, background 0.3s; }
+
+  .msgs {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .msg {
+    padding: 8px 11px; border-radius: 8px; font-size: 12.5px; line-height: 1.45;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    animation: slideIn 0.25s ease;
+  }
+  @keyframes slideIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+  .msg.sys { background: #f5f3ff; border: 1px solid #c4b5fd; color: #5b21b6; }
+  .msg.summary { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; }
+  .msg.turn { background: #ffffff; border: 1px solid #cbd5e1; color: #1e293b; }
+  .msg.dropped { opacity: 0.45; text-decoration: line-through; border-style: dashed; background: #f1f5f9; }
+  .tok-badge { font-family: monospace; font-size: 11px; color: #64748b; white-space: nowrap; font-weight: 600; }
+
+  .tip { font-size: 12.5px; color: #1e3a8a; background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 9px 12px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="tabs">
+      <button class="tab active" data-mode="full">全量历史 (Full)</button>
+      <button class="tab" data-mode="window">滑动窗口 (最近 2 轮)</button>
+      <button class="tab" data-mode="summary">摘要压缩 (笔记 + 最近 2 轮)</button>
+    </div>
+    <div class="actions">
+      <button class="btn" id="addTurnBtn">+ 模拟新一轮对话</button>
+      <button class="btn reset" id="resetBtn">重置</button>
+    </div>
+  </div>
+
+  <div class="meter-box">
+    <div class="meter-head">
+      <span>当前发给 AI 的对话字数占用（预算上限 1000 tokens）</span>
+      <strong id="tokCount" style="font-family:monospace; color:#1d4ed8;">0 / 1000 tokens</strong>
+    </div>
+    <div class="meter-track"><div class="meter-fill" id="meterFill" style="width:10%; background:#10b981;"></div></div>
+  </div>
+
+  <div class="msgs" id="msgList"></div>
+  <div class="tip" id="tipBox"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil(((document.querySelector(".wrap") || document.body.firstElementChild)?.getBoundingClientRect().height || 420) + 36) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap") || document.body.firstElementChild || document.body);
+
+const sampleTurns = [
+  { id: 1, text: "第 1 轮｜用户：我叫小李，订单号 ORD-2026001。  AI：您好小李，已记下您的订单号。", tokens: 180 },
+  { id: 2, text: "第 2 轮｜用户：我想把收货地址改成深圳南山区。  AI：好的，已记录新地址需求。", tokens: 190 },
+  { id: 3, text: "第 3 轮｜用户：这款耳机支持降噪吗？  AI：支持主动降噪，续航 30 小时。", tokens: 185 },
+  { id: 4, text: "第 4 轮｜用户：能开电子发票吗？  AI：支持，订单完成后在详情页申请即可。", tokens: 195 },
+  { id: 5, text: "第 5 轮｜用户：帮我再确认下我刚才说的订单号？  AI：正在根据当前上下文回忆...", tokens: 200 },
+];
+
+let mode = "full";
+let count = 2;
+
+function render() {
+  const list = document.getElementById("msgList");
+  list.innerHTML = "";
+  let total = 80;
+
+  addRow(list, "sys", "System 设定：你是专业电商智能客服，请礼貌准确回答用户问题。", 80);
+
+  const activeTurns = sampleTurns.slice(0, count);
+  if (mode === "full") {
+    activeTurns.forEach(t => { total += t.tokens; addRow(list, "turn", t.text, t.tokens); });
+    document.getElementById("tipBox").textContent =
+      "全量历史：记忆最完整，但每聊一轮字数线性暴涨，长对话很快超预算且费用翻倍。点击「+ 模拟新一轮对话」观察进度条变红！";
+  } else if (mode === "window") {
+    const keepStart = Math.max(0, activeTurns.length - 2);
+    activeTurns.forEach((t, i) => {
+      if (i < keepStart) addRow(list, "turn dropped", "[已滑出窗口丢弃] " + t.text, 0);
+      else { total += t.tokens; addRow(list, "turn", t.text, t.tokens); }
+    });
+    document.getElementById("tipBox").textContent =
+      "滑动窗口（只保留最近 2 轮聊天）：字数永远可控，但第 5 轮用户问「我刚才说的订单号」时，第 1 轮已被挤出去，AI 会忘记！";
+  } else {
+    const keepStart = Math.max(0, activeTurns.length - 2);
+    if (keepStart > 0) {
+      total += 95;
+      addRow(list, "summary", "📝 历史小笔记摘要：用户小李（订单 ORD-2026001）希望改地址至深圳南山区，并咨询过耳机降噪。", 95);
+    }
+    activeTurns.slice(keepStart).forEach(t => { total += t.tokens; addRow(list, "turn", t.text, t.tokens); });
+    document.getElementById("tipBox").textContent =
+      "摘要压缩 + 滑动窗口（最推荐）：旧对话被浓缩为 95 Token 的精华笔记，既省钱又不会忘记「小李 / ORD-2026001」等关键信息！";
+  }
+
+  const pct = Math.min(100, (total / 1000) * 100);
+  const fill = document.getElementById("meterFill");
+  fill.style.width = pct + "%";
+  fill.style.background = total > 800 ? "#ef4444" : total > 550 ? "#f59e0b" : "#10b981";
+  document.getElementById("tokCount").textContent = `${total} / 1000 tokens`;
+  notifyHeight();
+}
+
+function addRow(parent, cls, text, tok) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  d.innerHTML = `<span>${text}</span><span class="tok-badge">${tok ? tok + " tok" : "0 tok"}</span>`;
+  parent.appendChild(d);
+}
+
+document.querySelectorAll(".tab").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    mode = btn.dataset.mode;
+    render();
+  };
+});
+document.getElementById("addTurnBtn").onclick = () => { if (count < sampleTurns.length) count++; render(); };
+document.getElementById("resetBtn").onclick = () => { count = 1; render(); };
+render();
+</script>
+</body>
+</html>

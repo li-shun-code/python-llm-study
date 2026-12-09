@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Token 分词与 Temperature 采样动画</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #ffffff;
+    color: #0f172a;
+    padding: 16px;
+  }
+  .container { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .panel {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 13px 15px;
+  }
+  .panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #334155;
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .tag {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #dbeafe;
+    color: #1d4ed8;
+    font-weight: 600;
+  }
+  .tokens { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .tok {
+    padding: 4px 9px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    border: 1px solid transparent;
+    transition: transform 0.2s;
+  }
+  .tok:hover { transform: translateY(-2px); }
+  .c0 { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+  .c1 { background: #ecfdf5; border-color: #6ee7b7; color: #047857; }
+  .c2 { background: #f5f3ff; border-color: #c4b5fd; color: #6d28d9; }
+  .c3 { background: #fffbeb; border-color: #fcd34d; color: #b45309; }
+  .tok-id { display: block; font-size: 10px; opacity: 0.75; text-align: center; margin-top: 2px; }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .slider-group { flex: 1; min-width: 240px; }
+  .slider-label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; color: #1e293b; }
+  .temp-val { color: #d97706; font-weight: 700; font-family: monospace; }
+  input[type="range"] { width: 100%; accent-color: #2563eb; cursor: pointer; }
+  .hint { font-size: 12px; color: #475569; margin-top: 4px; }
+
+  .btn {
+    background: #2563eb;
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    padding: 9px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.15s;
+  }
+  .btn:hover { background: #1d4ed8; transform: translateY(-1px); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .bars { display: flex; flex-direction: column; gap: 8px; }
+  .bar-row { display: grid; grid-template-columns: 104px 1fr 56px; align-items: center; gap: 10px; font-size: 13px; }
+  .bar-word { font-family: monospace; color: #0f172a; font-weight: 600; }
+  .bar-track { height: 22px; background: #ffffff; border-radius: 6px; overflow: hidden; border: 1px solid #cbd5e1; }
+  .bar-fill {
+    height: 100%;
+    border-radius: 5px;
+    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s;
+  }
+  .bar-pct { text-align: right; font-family: monospace; font-size: 12px; color: #334155; font-weight: 600; }
+  .picked { outline: 2px solid #f59e0b; border-radius: 6px; padding: 2px 4px; background: #fffbeb; }
+
+  .stream-box {
+    min-height: 52px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 14px;
+    line-height: 1.7;
+    color: #0f172a;
+  }
+  .cursor {
+    display: inline-block;
+    width: 8px;
+    height: 15px;
+    background: #2563eb;
+    vertical-align: middle;
+    margin-left: 2px;
+    animation: blink 0.9s infinite;
+  }
+  @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
+  .new-tok { display: inline-block; animation: pop 0.25s ease-out; }
+  @keyframes pop { from { opacity: 0; transform: translateY(4px); color: #2563eb; } to { opacity: 1; transform: translateY(0); } }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="panel">
+    <div class="panel-title">
+      <span>1. 输入切分为 Token（AI 实际看到的不是汉字，而是一串数字编号）</span>
+      <span class="tag">文字 → 数字编号</span>
+    </div>
+    <div class="tokens" id="inputTokens"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">
+      <span>2. 下一个 Token 的概率分布（拖动 Temperature 观察分布变化）</span>
+      <span class="tag">Softmax(logits / T)</span>
+    </div>
+    <div class="controls" style="margin-bottom: 12px;">
+      <div class="slider-group">
+        <div class="slider-label">
+          <span>Temperature（温度参数）</span>
+          <span class="temp-val" id="tempVal">0.20</span>
+        </div>
+        <input type="range" id="tempSlider" min="0.05" max="1.6" step="0.05" value="0.2" />
+        <div class="hint" id="tempHint">低温度（严谨确定）：几乎总是选概率最高的词，适合客服问答与固定格式提取。</div>
+      </div>
+      <button class="btn" id="sampleBtn">▶ 采样并流式生成</button>
+    </div>
+    <div class="bars" id="bars"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">
+      <span>3. 流式输出（Streaming）实时拼接效果</span>
+      <span class="tag">逐字吐出 · 体验流畅</span>
+    </div>
+    <div class="stream-box" id="streamBox">
+      <span>Python 写网页接口最常用的框架是 </span><span id="streamOut"></span><span class="cursor"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil(((document.querySelector(".wrap") || document.body.firstElementChild)?.getBoundingClientRect().height || 420) + 36) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap") || document.body.firstElementChild || document.body);
+
+const promptTokens = [
+  { text: "Python", id: 12842 },
+  { text: "写", id: 48211 },
+  { text: "网页", id: 8821 },
+  { text: "接口", id: 63209 },
+  { text: "最常用", id: 91042 },
+  { text: "的", id: 9554 },
+  { text: "框架", id: 77412 },
+  { text: "是", id: 21043 },
+];
+
+const candidates = [
+  { word: "FastAPI", logit: 6.2, continuation: ["FastAPI", "，写起来", "非常", "简洁", "，还能", "自动", "生成", "测试", "页面", "，特别", "适合", "新手", "。"] },
+  { word: "Flask", logit: 4.9, continuation: ["Flask", "，它", "非常", "轻巧", "，适合", "快速", "搭一个", "小网页", "原型", "。"] },
+  { word: "Django", logit: 4.3, continuation: ["Django", "，内置", "了", "管理", "后台", "，功能", "很全", "。"] },
+  { word: "海浪", logit: 1.6, continuation: ["海浪", "般", "自由", "奔涌", "的", "代码", "（温度", "过高", "产生", "跑题", "）！"] },
+  { word: "炒饭", logit: 0.9, continuation: ["炒饭", "——", "这", "明显", "胡言乱语", "了", "，正式", "使用", "请调低", " temperature", "！"] },
+];
+
+const colors = ["#2563eb", "#10b981", "#7c3aed", "#f59e0b", "#ef4444"];
+
+const tokWrap = document.getElementById("inputTokens");
+promptTokens.forEach((t, i) => {
+  const el = document.createElement("div");
+  el.className = `tok c${i % 4}`;
+  el.innerHTML = `${t.text}<span class="tok-id">#${t.id}</span>`;
+  tokWrap.appendChild(el);
+});
+
+const slider = document.getElementById("tempSlider");
+const tempVal = document.getElementById("tempVal");
+const tempHint = document.getElementById("tempHint");
+const barsEl = document.getElementById("bars");
+const streamOut = document.getElementById("streamOut");
+const sampleBtn = document.getElementById("sampleBtn");
+
+let probs = [];
+let streaming = false;
+
+function softmax(temp) {
+  const scaled = candidates.map(c => c.logit / temp);
+  const maxL = Math.max(...scaled);
+  const exps = scaled.map(v => Math.exp(v - maxL));
+  const sum = exps.reduce((a, b) => a + b, 0);
+  return exps.map(v => v / sum);
+}
+
+function renderBars(pickedIdx = -1) {
+  const t = parseFloat(slider.value);
+  tempVal.textContent = t.toFixed(2);
+  if (t <= 0.35) {
+    tempHint.textContent = "低温度（严谨确定）：概率集中在头部，几乎稳定选择 FastAPI，适合客服、RAG 与固定格式输出。";
+  } else if (t <= 0.95) {
+    tempHint.textContent = "中温度（平衡自然）：前几名候选都有机会被选中，回答更有变化，适合文案与头脑风暴。";
+  } else {
+    tempHint.textContent = "高温度（发散冒险）：尾部冷门词被显著拉高，容易出现跑题或胡言乱语！";
+  }
+
+  probs = softmax(t);
+  barsEl.innerHTML = "";
+  candidates.forEach((c, idx) => {
+    const pct = (probs[idx] * 100).toFixed(1);
+    const row = document.createElement("div");
+    row.className = "bar-row" + (idx === pickedIdx ? " picked" : "");
+    row.innerHTML = `
+      <div class="bar-word">"${c.word}"</div>
+      <div class="bar-track">
+        <div class="bar-fill" style="width:${Math.max(pct, 1)}%; background:${colors[idx]};"></div>
+      </div>
+      <div class="bar-pct">${pct}%</div>
+    `;
+    barsEl.appendChild(row);
+  });
+  notifyHeight();
+}
+
+function sampleIndex() {
+  const r = Math.random();
+  let acc = 0;
+  for (let i = 0; i < probs.length; i++) {
+    acc += probs[i];
+    if (r <= acc) return i;
+  }
+  return probs.length - 1;
+}
+
+sampleBtn.addEventListener("click", () => {
+  if (streaming) return;
+  streaming = true;
+  sampleBtn.disabled = true;
+  const idx = sampleIndex();
+  renderBars(idx);
+  streamOut.innerHTML = "";
+  const seq = candidates[idx].continuation;
+  let i = 0;
+  const timer = setInterval(() => {
+    if (i >= seq.length) {
+      clearInterval(timer);
+      streaming = false;
+      sampleBtn.disabled = false;
+      notifyHeight();
+      return;
+    }
+    const span = document.createElement("span");
+    span.className = "new-tok";
+    span.textContent = seq[i];
+    streamOut.appendChild(span);
+    i++;
+  }, 130);
+});
+
+slider.addEventListener("input", () => renderBars(-1));
+renderBars(-1);
+</script>
+</body>
+</html>

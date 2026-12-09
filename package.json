@@ -1,0 +1,20 @@
+{
+  "name": "python-llm-study",
+  "version": "1.0.0",
+  "description": "零基础 Python 大模型应用开发实战教程网站（含交互动画图解、小案例与完整智能客服系统）",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "docs:dev": "vuepress dev docs",
+    "docs:build": "vuepress build docs",
+    "docs:clean-dev": "vuepress dev docs --clean-cache"
+  },
+  "devDependencies": {
+    "@vuepress/bundler-vite": "next",
+    "mermaid": "^11.4.0",
+    "sass-embedded": "^1.83.0",
+    "vue": "^3.5.13",
+    "vuepress": "next",
+    "vuepress-theme-hope": "^2.0.0-rc.77"
+  }
+}

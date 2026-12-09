@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent ReAct 思考-行动循环动画</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: #ffffff; color: #0f172a; padding: 16px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px;
+  }
+  .title { font-size: 13px; font-weight: 700; color: #1d4ed8; }
+  .btns { display: flex; gap: 8px; }
+  button {
+    border: 1px solid #cbd5e1; background: #ffffff; color: #334155;
+    padding: 6px 12px; border-radius: 7px; font-size: 12px; cursor: pointer;
+  }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #ffffff; font-weight: 600; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1.35fr; gap: 12px; }
+  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+
+  .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; }
+  .node {
+    padding: 10px 12px; border-radius: 8px; border: 1px solid #cbd5e1;
+    background: #ffffff; margin-bottom: 10px; transition: all 0.25s;
+  }
+  .node.active { border-color: #f59e0b; background: #fffbeb; box-shadow: 0 3px 12px rgba(245,158,11,0.18); transform: scale(1.015); }
+  .node-name { font-size: 13px; font-weight: 700; }
+  .node-sub { font-size: 11.5px; color: #64748b; margin-top: 2px; }
+
+  .trace { display: flex; flex-direction: column; gap: 8px; }
+  .entry {
+    padding: 8px 10px; border-radius: 7px; font-size: 12px; line-height: 1.5;
+    border-left: 3px solid #2563eb; background: #ffffff; border-top: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;
+    color: #1e293b; animation: fadeIn 0.25s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateX(-5px); } to { opacity: 1; transform: translateX(0); } }
+  .e-thought { border-left-color: #7c3aed; }
+  .e-action { border-left-color: #d97706; }
+  .e-obs { border-left-color: #2563eb; }
+  .e-final { border-left-color: #10b981; background: #ecfdf5; color: #065f46; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="title">任务：「订单 ORD-2026002 已签收 5 天，能申请无理由退货吗？」</div>
+    <div class="btns">
+      <button id="nextBtn" class="primary">执行下一步 →</button>
+      <button id="autoBtn">▶ 自动运行</button>
+      <button id="resetBtn">重置</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="node" id="n-thought"><div class="node-name" style="color:#6d28d9;">1. Thought（动脑思考）</div><div class="node-sub">分析还缺什么信息，决定下一步干嘛</div></div>
+      <div class="node" id="n-action"><div class="node-name" style="color:#b45309;">2. Action（调用工具）</div><div class="node-sub">调用查订单、查知识库等 Python 工具</div></div>
+      <div class="node" id="n-obs"><div class="node-name" style="color:#1d4ed8;">3. Observation（观察结果）</div><div class="node-sub">把工具查到的结果喂回 AI 继续判断</div></div>
+      <div class="node" id="n-final" style="margin-bottom:0;"><div class="node-name" style="color:#047857;">4. Final Answer（得出结论）</div><div class="node-sub">信息足够，跳出循环输出最终答复</div></div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:12px; color:#475569; margin-bottom:8px; font-weight:700;">Agent 实时执行轨迹（一步步思考并调用工具）</div>
+      <div class="trace" id="trace"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil(((document.querySelector(".wrap") || document.body.firstElementChild)?.getBoundingClientRect().height || 420) + 36) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap") || document.body.firstElementChild || document.body);
+
+const steps = [
+  { node: "n-thought", cls: "e-thought", text: "【第 1 轮 Thought】需要先查清订单 ORD-2026002 的商品类目和是否已拆封，因为不同商品退货政策不同。" },
+  { node: "n-action", cls: "e-action", text: "【第 1 轮 Action】调用 query_order(order_id='ORD-2026002')" },
+  { node: "n-obs", cls: "e-obs", text: "【第 1 轮 Observation】商品：入耳式降噪耳机（数码类），状态：已签收 5 天，未激活。" },
+  { node: "n-thought", cls: "e-thought", text: "【第 2 轮 Thought】已拿到商品信息，但还不确定商城对「未激活耳机」的 7 天退货细则，需要查政策库。" },
+  { node: "n-action", cls: "e-action", text: "【第 2 轮 Action】调用 search_policy(query='耳机 7天无理由退货 未激活')" },
+  { node: "n-obs", cls: "e-obs", text: "【第 2 轮 Observation】政策命中：数码配件签收 7 日内且未激活、包装完好，支持 7 天无理由退货。" },
+  { node: "n-final", cls: "e-final", text: "【Final Answer】可以！您的订单 ORD-2026002 为降噪耳机，目前签收仅 5 天且未激活，符合商城 7 天无理由退货条件，您可直接在订单页提交退货申请。" },
+];
+
+let cur = 0, timer = null;
+const trace = document.getElementById("trace");
+
+function stepOnce() {
+  if (cur >= steps.length) { stop(); return; }
+  const s = steps[cur];
+  ["n-thought","n-action","n-obs","n-final"].forEach(id =>
+    document.getElementById(id).classList.toggle("active", id === s.node)
+  );
+  const el = document.createElement("div");
+  el.className = "entry " + s.cls;
+  el.textContent = s.text;
+  trace.appendChild(el);
+  cur++;
+  notifyHeight();
+}
+function reset() {
+  stop(); cur = 0; trace.innerHTML = "";
+  ["n-thought","n-action","n-obs","n-final"].forEach(id => document.getElementById(id).classList.remove("active"));
+  stepOnce();
+}
+function stop() { if (timer) { clearInterval(timer); timer = null; document.getElementById("autoBtn").textContent = "▶ 自动运行"; } }
+
+document.getElementById("nextBtn").onclick = () => { stop(); stepOnce(); };
+document.getElementById("resetBtn").onclick = reset;
+document.getElementById("autoBtn").onclick = () => {
+  if (timer) { stop(); return; }
+  if (cur >= steps.length) reset();
+  document.getElementById("autoBtn").textContent = "⏸ 暂停";
+  timer = setInterval(stepOnce, 1500);
+};
+reset();
+</script>
+</body>
+</html>

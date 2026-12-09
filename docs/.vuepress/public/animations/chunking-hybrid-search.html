@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RAG 文档切分与混合检索（BM25 + Vector + RRF）动画</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: #ffffff; color: #0f172a; padding: 16px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px;
+  }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab {
+    padding: 6px 12px; border-radius: 7px; border: 1px solid #cbd5e1;
+    background: #ffffff; color: #334155; font-size: 12px; cursor: pointer;
+  }
+  .tab.active { background: #2563eb; border-color: #2563eb; color: #ffffff; font-weight: 600; }
+
+  .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; }
+  .sub { font-size: 12.5px; color: #475569; margin-bottom: 10px; }
+
+  .chunks { display: flex; flex-direction: column; gap: 8px; }
+  .chunk {
+    padding: 9px 12px; border-radius: 8px; background: #ffffff; border: 1px solid #cbd5e1;
+    font-size: 12.5px; line-height: 1.55; color: #1e293b;
+  }
+  .hl-bad { background: #ffe4e6; color: #be123c; padding: 1px 4px; border-radius: 4px; font-weight: 600; }
+  .hl-overlap { background: #fef3c7; color: #b45309; padding: 1px 4px; border-radius: 4px; font-weight: 600; }
+  .hl-good { border-color: #10b981; background: #ecfdf5; }
+
+  .rank-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 720px) { .rank-grid { grid-template-columns: 1fr; } }
+  .r-col { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; }
+  .r-title { font-size: 12px; font-weight: 700; color: #1d4ed8; margin-bottom: 8px; }
+  .r-item {
+    padding: 6px 8px; border-radius: 6px; margin-bottom: 6px; font-size: 11.5px;
+    background: #f8fafc; border: 1px solid #e2e8f0; color: #334155; display: flex; justify-content: space-between;
+  }
+  .r-item.top { border-color: #10b981; background: #ecfdf5; color: #065f46; font-weight: 600; }
+  .tip {
+    background: #eff6ff; border-left: 3px solid #2563eb; color: #1e3a8a;
+    border-radius: 6px; padding: 9px 12px; font-size: 12.5px; line-height: 1.55;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div style="font-size:13px; font-weight:700; color:#1d4ed8;">RAG 查找准确率两大秘诀：文档切分 &amp; 混合搜索</div>
+    <div class="tabs">
+      <button class="tab active" data-view="bad">① 固定字数硬切（反例）</button>
+      <button class="tab" data-view="overlap">② 滑动重叠切分（推荐）</button>
+      <button class="tab" data-view="hybrid">③ 混合搜索（语义 + 关键词）</button>
+    </div>
+  </div>
+
+  <div class="card" id="stage"></div>
+  <div class="tip" id="tip"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil(((document.querySelector(".wrap") || document.body.firstElementChild)?.getBoundingClientRect().height || 420) + 36) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap") || document.body.firstElementChild || document.body);
+
+const views = {
+  bad: {
+    html: `
+      <div class="sub">原文：「自营数码耳机 WH-1000XM5 签收 7 日内未激活支持无理由退货；若已激活，则仅支持质量问题检测退换。」</div>
+      <div class="chunks">
+        <div class="chunk"><b>Chunk #1：</b>自营数码耳机 WH-1000XM5 签收 7 日内未激活支持无理由退货；<span class="hl-bad">若已激</span></div>
+        <div class="chunk"><b>Chunk #2：</b><span class="hl-bad">活，则仅支持质量问题检测退换。</span>（丢失了主语「WH-1000XM5 耳机」！）</div>
+      </div>
+    `,
+    tip: "问题诊断：按固定字数生硬切开，把「若已激活」拦腰截断，导致 Chunk #2 失去了主语。用户问「WH-1000XM5 激活了能退吗？」时，Chunk #2 搜不到，Chunk #1 又没说完条件，AI 直接答错！"
+  },
+  overlap: {
+    html: `
+      <div class="sub">策略：按标点/段落切分 + 保留 <b>Overlap（重叠区）</b>，保证跨块语义不断裂</div>
+      <div class="chunks">
+        <div class="chunk hl-good"><b>Chunk #1：</b>自营数码耳机 WH-1000XM5 签收 7 日内未激活支持无理由退货；<span class="hl-overlap">数码耳机 WH-1000XM5 若已激活</span></div>
+        <div class="chunk hl-good"><b>Chunk #2：</b><span class="hl-overlap">数码耳机 WH-1000XM5 若已激活</span>，则仅支持质量问题检测退换。</div>
+      </div>
+    `,
+    tip: "最佳实践：按标题/段落/句号切分，并在相邻两块之间保留 10%~20% 的重叠内容，确保每一张知识卡片都是意思完整的独立片段。"
+  },
+  hybrid: {
+    html: `
+      <div class="sub">用户提问：「<b>WH-1000XM5 拆封激活后能不能退？</b>」（同时包含精确型号 + 口语表达）</div>
+      <div class="rank-grid">
+        <div class="r-col">
+          <div class="r-title">纯语义搜索（懂意思）</div>
+          <div class="r-item"><span>#1 通用退货规则</span><span>0.86</span></div>
+          <div class="r-item top"><span>#2 WH-1000XM5 政策</span><span>0.81</span></div>
+          <div class="r-item"><span>#3 运费险说明</span><span>0.72</span></div>
+        </div>
+        <div class="r-col">
+          <div class="r-title">纯关键词搜索（盯型号）</div>
+          <div class="r-item top"><span>#1 WH-1000XM5 政策</span><span>12.4</span></div>
+          <div class="r-item"><span>#2 WH-1000XM5 参数</span><span>10.1</span></div>
+          <div class="r-item"><span>#3 通用退货规则</span><span>4.2</span></div>
+        </div>
+        <div class="r-col">
+          <div class="r-title">RRF 综合合并（最稳）</div>
+          <div class="r-item top"><span>🏆 #1 WH-1000XM5 政策</span><span>RRF 0.032</span></div>
+          <div class="r-item"><span>#2 通用退货规则</span><span>RRF 0.025</span></div>
+          <div class="r-item"><span>#3 WH-1000XM5 参数</span><span>RRF 0.016</span></div>
+        </div>
+      </div>
+    `,
+    tip: "为什么要双路混合搜索？纯语义容易漏掉精确型号编码（WH-1000XM5）；纯关键词又不理解「拆封≈激活」。用 RRF 合并两路排名，最精准的那条立刻稳居第一！"
+  }
+};
+
+function render(key) {
+  document.getElementById("stage").innerHTML = views[key].html;
+  document.getElementById("tip").textContent = views[key].tip;
+  notifyHeight();
+}
+
+document.querySelectorAll(".tab").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    render(btn.dataset.view);
+  };
+});
+render("bad");
+</script>
+</body>
+</html>

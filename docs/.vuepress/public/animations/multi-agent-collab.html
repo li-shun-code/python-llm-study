@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Multi-Agent 多智能体分工协作动画</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: #ffffff; color: #0f172a; padding: 16px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px;
+  }
+  .title { font-size: 13px; font-weight: 700; color: #1d4ed8; }
+  .btns { display: flex; gap: 8px; }
+  button {
+    border: 1px solid #cbd5e1; background: #ffffff; color: #334155;
+    padding: 6px 12px; border-radius: 7px; font-size: 12px; cursor: pointer;
+  }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #ffffff; font-weight: 600; }
+
+  .org {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .boss {
+    background: #ffffff; border: 2px solid #cbd5e1; border-radius: 9px; padding: 10px 14px;
+    text-align: center; transition: all 0.25s;
+  }
+  .workers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 680px) { .workers { grid-template-columns: 1fr; } }
+  .worker {
+    background: #ffffff; border: 2px solid #cbd5e1; border-radius: 9px; padding: 10px 12px;
+    transition: all 0.25s;
+  }
+  .active { border-color: #2563eb !important; background: #eff6ff !important; box-shadow: 0 3px 10px rgba(37,99,235,0.15); }
+  .done { border-color: #10b981 !important; background: #ecfdf5 !important; }
+  .role { font-size: 13px; font-weight: 700; color: #0f172a; }
+  .skill { font-size: 11px; color: #6d28d9; background: #f3e8ff; display: inline-block; padding: 2px 7px; border-radius: 999px; margin-top: 4px; }
+  .desc { font-size: 11.5px; color: #475569; margin-top: 6px; line-height: 1.45; }
+
+  .log {
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;
+    font-size: 12.5px; line-height: 1.6; color: #1e293b;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="title">复杂任务：「帮我查上月退货最多的商品，对照售后政策，写一份 3 条改进建议」</div>
+    <div class="btns">
+      <button id="nextBtn" class="primary">下一步协作 →</button>
+      <button id="autoBtn">▶ 自动演示</button>
+      <button id="resetBtn">重置</button>
+    </div>
+  </div>
+
+  <div class="org">
+    <div class="boss" id="a-boss">
+      <div class="role">👔 主管 Agent（Supervisor / 调度大脑）</div>
+      <div class="desc">不亲自查库或写长文，只负责拆解任务、把子任务派给合适的专员，最后汇总把关。</div>
+    </div>
+    <div class="workers">
+      <div class="worker" id="a-sql">
+        <div class="role">📊 数据专员 Agent</div>
+        <div class="skill">挂载 Skill：Text2SQL 查库</div>
+        <div class="desc" id="d-sql">待命：擅长把问题转成 SQL 查订单与退货表。</div>
+      </div>
+      <div class="worker" id="a-rag">
+        <div class="role">📚 政策专员 Agent</div>
+        <div class="skill">挂载 Skill：RAG 知识库检索</div>
+        <div class="desc" id="d-rag">待命：擅长检索公司退换货与质检政策文档。</div>
+      </div>
+      <div class="worker" id="a-writer">
+        <div class="role">✍️ 报告专员 Agent</div>
+        <div class="skill">挂载 Skill：周报与建议模板</div>
+        <div class="desc" id="d-writer">待命：擅长把数据和政策整理成高管可读的行动建议。</div>
+      </div>
+    </div>
+    <div class="log" id="logBox"></div>
+  </div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil(((document.querySelector(".wrap") || document.body.firstElementChild)?.getBoundingClientRect().height || 420) + 36) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap") || document.body.firstElementChild || document.body);
+
+const timeline = [
+  {
+    active: ["a-boss"], done: [],
+    log: "<strong>步骤 1（任务拆解）：</strong>主管 Agent 发现单个员工干不完，拆成 3 个子任务：① 查退货数据 → ② 查对应政策 → ③ 汇总写改进建议。"
+  },
+  {
+    active: ["a-sql", "a-rag"], done: ["a-boss"],
+    sql: "正在执行 SQL：上月退货 Top 1 为「降噪耳机 Pro」（退货 42 单，主因：蓝牙配对说明不清）。",
+    rag: "正在检索政策：数码耳机 7 天未激活无理由退货，已拆封需质检。",
+    log: "<strong>步骤 2（并行派单）：</strong>数据专员和政策专员<strong>同时开工</strong>，各自只用自己的专属工具和精简提示词，互不干扰、不串台。"
+  },
+  {
+    active: ["a-writer"], done: ["a-boss", "a-sql", "a-rag"],
+    writer: "正在整合：结合 42 单退货原因与售后条款，按固定模板生成 3 条落地建议。",
+    log: "<strong>步骤 3（接力成稿）：</strong>前两位专员交卷后，报告专员拿到结构化素材，按公司周报 Skill 规范写出 3 条可执行建议。"
+  },
+  {
+    active: ["a-boss"], done: ["a-sql", "a-rag", "a-writer"],
+    log: "<strong>步骤 4（主管验收交付）：</strong>主管 Agent 检查数据与政策无矛盾，最终交付：① 在包装盒加印扫码配对视频；② 客服回复自动附蓝牙重置指南；③ 优化详情页兼容提示。"
+  }
+];
+
+let cur = 0, timer = null;
+
+function renderStep(idx) {
+  const s = timeline[idx];
+  ["a-boss", "a-sql", "a-rag", "a-writer"].forEach(id => {
+    const el = document.getElementById(id);
+    el.classList.remove("active", "done");
+    if (s.active.includes(id)) el.classList.add("active");
+    if (s.done.includes(id)) el.classList.add("done");
+  });
+  if (s.sql) document.getElementById("d-sql").textContent = s.sql;
+  if (s.rag) document.getElementById("d-rag").textContent = s.rag;
+  if (s.writer) document.getElementById("d-writer").textContent = s.writer;
+  document.getElementById("logBox").innerHTML = s.log;
+  notifyHeight();
+}
+
+function reset() {
+  stop(); cur = 0;
+  document.getElementById("d-sql").textContent = "待命：擅长把问题转成 SQL 查订单与退货表。";
+  document.getElementById("d-rag").textContent = "待命：擅长检索公司退换货与质检政策文档。";
+  document.getElementById("d-writer").textContent = "待命：擅长把数据和政策整理成高管可读的行动建议。";
+  renderStep(0);
+}
+function stop() { if (timer) { clearInterval(timer); timer = null; document.getElementById("autoBtn").textContent = "▶ 自动演示"; } }
+
+document.getElementById("nextBtn").onclick = () => {
+  stop();
+  cur = (cur + 1) % timeline.length;
+  if (cur === 0) reset(); else renderStep(cur);
+};
+document.getElementById("resetBtn").onclick = reset;
+document.getElementById("autoBtn").onclick = () => {
+  if (timer) { stop(); return; }
+  document.getElementById("autoBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => {
+    if (cur + 1 >= timeline.length) { stop(); return; }
+    cur++; renderStep(cur);
+  }, 1800);
+};
+reset();
+</script>
+</body>
+</html>

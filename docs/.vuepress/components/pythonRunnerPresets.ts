@@ -1,0 +1,369 @@
+export interface PythonPreset {
+  title: string;
+  code: string;
+}
+
+export const PYTHON_PRESETS: Record<string, PythonPreset> = {
+  "ch01-cost": {
+    title: "动手试跑 01：变量、f-string 与 AI 费用估算器",
+    code: `bot_name = "小智客服"
+daily_chats = 120
+cost_per_chat = 0.002  # 假设每次对话约 2 厘钱
+days = 30
+
+monthly_cost = daily_chats * cost_per_chat * days
+
+print(f"=== {bot_name} 费用估算器 ===")
+print(f"每天 {daily_chats} 次对话，连续运行 {days} 天")
+print(f"预计总费用：{monthly_cost:.2f} 元")
+
+# 试着把上面的 daily_chats 改成 500，再点一次「▶ 运行 Python」看看！`,
+  },
+
+  "ch02-orders": {
+    title: "动手试跑 02：字典查订单 & OpenAI messages 消息列表",
+    code: `ORDERS = {
+    "ORD-2026001": {"product": "降噪无线耳机 Pro", "status": "已发货", "carrier": "顺丰 SF10293847"},
+    "ORD-2026002": {"product": "机械键盘 87 键", "status": "待发货", "carrier": "仓库打包中"},
+}
+
+# 1. 模拟批量查询 3 个订单（故意包含 1 个不存在的订单）
+for oid in ["ORD-2026001", "ORD-2026002", "ORD-9999999"]:
+    order = ORDERS.get(oid)
+    if order:
+        print(f"✅ {oid} | {order['product']} | {order['status']} | {order['carrier']}")
+    else:
+        print(f"❌ 未找到订单 {oid}，已安全兜底不报错")
+
+# 2. 大模型最常见的 list[dict] 对话格式
+messages = [
+    {"role": "system", "content": "你是热情的电商客服助手。"},
+    {"role": "user", "content": "耳机有货吗？"},
+    {"role": "assistant", "content": "有货，18点前下单当天发！"},
+    {"role": "user", "content": "那我要投诉快递太慢！"},
+]
+
+print("\\n--- 筛选包含投诉关键词的用户消息 ---")
+for m in messages:
+    if m["role"] == "user" and "投诉" in m["content"]:
+        print("🚨 触发转人工预警：", m["content"])`,
+  },
+
+  "ch06-tokens": {
+    title: "动手试跑 06：中英文 Token 估算器与月度账单计算",
+    code: `def estimate_tokens(text: str) -> int:
+    """零依赖粗略估算中英混排 Token 数（中文约 1.2，英文/数字约 0.35）"""
+    zh_count = sum(1 for ch in text if "\\u4e00" <= ch <= "\\u9fff")
+    other_count = len(text) - zh_count
+    return max(1, round(zh_count * 1.2 + other_count * 0.35))
+
+system_prompt = "你是专业电商售后客服，请严格依据知识库条款回答，严禁编造政策。"
+rag_context = "【退换货政策】自签收起 7 天内未拆封支持无理由退货；质量问题 15 天内包退换，运费由商家承担。" * 3
+user_question = "我的蓝牙耳机 ORD-2026001 拆封用了 3 天发现左耳没声音，能退吗？运费谁出？"
+
+in_tokens = estimate_tokens(system_prompt + rag_context + user_question)
+out_tokens = 220  # 假设每次回复约 220 Token
+
+# 以常见高性价比模型单价为例（元 / 百万 Token）
+input_price_per_m = 2.0
+output_price_per_m = 8.0
+
+daily_requests = 1000  # 每天 1000 次对话
+cost_per_call = (in_tokens * input_price_per_m + out_tokens * output_price_per_m) / 1_000_000
+monthly_cost = cost_per_call * daily_requests * 30
+
+print(f"本次输入约 {in_tokens} Tokens，输出约 {out_tokens} Tokens")
+print(f"单次对话成本：¥{cost_per_call:.5f} 元")
+print(f"按每天 {daily_requests} 次对话计算，每月总费用：¥{monthly_cost:.2f} 元")`,
+  },
+
+  "ch12-doc-clean": {
+    title: "动手试跑 12：脏 PDF 清洗器与表格转自然语言卡片",
+    code: `import re
+
+raw_pdf_text = """
+XX公司内部机密 · 严禁外传
+第一章 退换货总则
+自签收次日起 7 天内，保持商品完好且未激活，支持无理由退货。
+
+
+
+第 1 页 共 12 页
+XX公司内部机密 · 严禁外传
+第二章 运费承担标准
+因商品质量问题导致的退换货，往返运费全部由商家承担。
+第 2 页 / 12 页
+"""
+
+def clean_document(text: str) -> str:
+    text = re.sub(r"XX公司内部机密[^\\n]*", "", text)
+    text = re.sub(r"第\\s*\\d+\\s*页\\s*(?:[/／共]\\s*\\d+\\s*页)?", "", text)
+    text = re.sub(r"\\n{2,}", "\\n", text)
+    return text.strip()
+
+print("=== 1. 清洗后的干净正文 ===")
+print(clean_document(raw_pdf_text))
+
+# 2. 模拟把表格数据转成 RAG 高命中自然语言卡片
+rows = [
+    {"name": "降噪无线耳机 Pro", "price": 599, "return_rule": "7天未拆封无理由退货", "warranty": "1年质保"},
+    {"name": "机械键盘 87 键", "price": 399, "return_rule": "7天无理由退货", "warranty": "2年质保"},
+]
+
+print("\\n=== 2. 表格转 RAG 自然语言卡片 ===")
+for r in rows:
+    print(f"【商品：{r['name']}】售价 ¥{r['price']} 元；售后规则：{r['return_rule']}；质保：{r['warranty']}。")`,
+  },
+
+  "ch15-text2sql": {
+    title: "动手试跑 15：浏览器真跑 SQLite3 + Text2SQL 只读安全护栏",
+    code: `import re
+import sqlite3
+
+# 1. 创建内存版 SQLite 订单表并写入 5 条真实测试数据
+conn = sqlite3.connect(":memory:")
+cur = conn.cursor()
+cur.execute("""
+CREATE TABLE orders (
+    order_id TEXT, region TEXT, product TEXT, amount REAL, status TEXT
+)
+""")
+cur.executemany(
+    "INSERT INTO orders VALUES (?, ?, ?, ?, ?)",
+    [
+        ("ORD-2026001", "华东", "降噪耳机 Pro", 1299.0, "已签收"),
+        ("ORD-2026002", "华东", "降噪耳机 Pro", 1299.0, "已签收"),
+        ("ORD-2026003", "华北", "机械键盘 87 键", 399.0, "已退货"),
+        ("ORD-2026004", "华南", "便携充电宝", 169.0, "已签收"),
+        ("ORD-2026005", "华东", "机械键盘 87 键", 399.0, "运输中"),
+    ],
+)
+
+# 2. 代码级只读安全护栏
+FORBIDDEN = re.compile(r"\\b(DROP|DELETE|UPDATE|INSERT|ALTER|TRUNCATE|ATTACH|PRAGMA)\\b", re.I)
+
+def is_safe_select(sql: str) -> bool:
+    cleaned = sql.strip().rstrip(";")
+    if ";" in cleaned:
+        return False  # 拦截多语句注入
+    if not re.match(r"^(SELECT|WITH)\\b", cleaned, re.I):
+        return False
+    return not bool(FORBIDDEN.search(cleaned))
+
+def run_guarded_sql(sql: str):
+    if not is_safe_select(sql):
+        print(f"🛡️ [安全护栏已拦截] 危险 SQL：{sql}")
+        return
+    rows = cur.execute(sql).fetchall()
+    print(f"✅ [执行成功] {sql}")
+    print(f"   查询结果：{rows}")
+
+# 3. 分别测试：正常汇总查询、分组排名查询、以及恶意删表攻击！
+run_guarded_sql("SELECT SUM(amount) FROM orders WHERE region = '华东' AND status = '已签收'")
+run_guarded_sql("SELECT product, COUNT(*), SUM(amount) FROM orders WHERE status = '已签收' GROUP BY product")
+run_guarded_sql("DELETE FROM orders WHERE region = '华东'")
+run_guarded_sql("SELECT * FROM orders; DROP TABLE orders")`,
+  },
+
+  "ch17-tools": {
+    title: "动手试跑 17：Function Calling 工具注册表 + 安全调度器",
+    code: `import json
+
+# 1. 本地真实业务工具函数
+ORDERS = {
+    "ORD-2026001": {"product": "降噪无线耳机 Pro", "status": "已发货", "carrier": "顺丰 SF10293847", "amount": 599.0},
+    "ORD-2026002": {"product": "机械键盘 87 键", "status": "待发货", "carrier": "打包中", "amount": 399.0},
+}
+
+def query_order(order_id: str) -> dict:
+    order = ORDERS.get(order_id.strip().upper())
+    if not order:
+        return {"ok": False, "error": f"未找到订单 {order_id}，请提醒用户核对订单号"}
+    return {"ok": True, "order_id": order_id.upper(), **order}
+
+def calc_refund(amount: float, days_used: int) -> dict:
+    eligible = days_used <= 7
+    return {"ok": True, "eligible": eligible, "refund_amount": amount if eligible else 0.0}
+
+# 2. 工具注册表（路由分发字典）
+TOOL_REGISTRY = {
+    "query_order": query_order,
+    "calc_refund": calc_refund,
+}
+
+def dispatch_tool_call(tool_call: dict) -> str:
+    """安全执行大模型发来的单个 tool_call，永远返回合法 JSON 字符串"""
+    name = tool_call["name"]
+    func = TOOL_REGISTRY.get(name)
+    if not func:
+        return json.dumps({"ok": False, "error": f"未知工具：{name}"}, ensure_ascii=False)
+    try:
+        args = json.loads(tool_call["arguments"])
+        result = func(**args)
+        return json.dumps(result, ensure_ascii=False)
+    except Exception as e:
+        return json.dumps({"ok": False, "error": f"参数或执行异常：{e}"}, ensure_ascii=False)
+
+# 3. 模拟大模型第 1 轮发回的 3 个 tool_calls（正常查询、不存在的订单、以及幻觉编造的工具名）
+mock_llm_calls = [
+    {"id": "call_1", "name": "query_order", "arguments": '{"order_id": "ORD-2026001"}'},
+    {"id": "call_2", "name": "query_order", "arguments": '{"order_id": "ORD-9999999"}'},
+    {"id": "call_3", "name": "hack_database", "arguments": "{}"},
+]
+
+for tc in mock_llm_calls:
+    tool_result = dispatch_tool_call(tc)
+    print(f"[{tc['id']}] 调用 {tc['name']} -> 返回 role=tool 内容：{tool_result}")`,
+  },
+
+  "ch18-memory": {
+    title: "动手试跑 18：三层记忆管理器（滑动窗口 + 实体提取 + 多用户隔离）",
+    code: `import re
+
+class SessionMemory:
+    def __init__(self, max_turns: int = 2):
+        self.max_turns = max_turns
+        self.recent = []          # 滑动窗口：存最近 N 轮 (user, assistant)
+        self.summary_notes = []   # 滑出窗口的旧对话精华笔记
+        self.entities = {}        # 永不丢失的关键实体卡片
+
+    def add_turn(self, user_msg: str, ai_msg: str):
+        # 1. 自动抓取关键实体（订单号），滑出窗口也绝不遗忘
+        match = re.search(r"ORD-\\d{7}", user_msg.upper())
+        if match:
+            self.entities["last_order_id"] = match.group(0)
+
+        self.recent.append((user_msg, ai_msg))
+
+        # 2. 超出窗口时，把最早一轮压成极短笔记后移出
+        if len(self.recent) > self.max_turns:
+            old_u, old_a = self.recent.pop(0)
+            self.summary_notes.append(f"用户曾问「{old_u[:18]}...」")
+
+    def build_messages(self, system_prompt: str, new_question: str) -> list:
+        extra = []
+        if self.entities:
+            extra.append(f"【关键实体卡片】{self.entities}")
+        if self.summary_notes:
+            extra.append(f"【早期摘要】{'；'.join(self.summary_notes)}")
+        full_sys = system_prompt + ("\\n" + "\\n".join(extra) if extra else "")
+
+        msgs = [{"role": "system", "content": full_sys}]
+        for u, a in self.recent:
+            msgs.append({"role": "user", "content": u})
+            msgs.append({"role": "assistant", "content": a})
+        msgs.append({"role": "user", "content": new_question})
+        return msgs
+
+# 多用户 session_id 隔离仓库（防止不同用户聊天串台！）
+STORE = {}
+def get_memory(session_id: str) -> SessionMemory:
+    if session_id not in STORE:
+        STORE[session_id] = SessionMemory(max_turns=2)
+    return STORE[session_id]
+
+# 模拟用户小明连续聊 3 轮（窗口只留 2 轮）
+ming = get_memory("user_ming")
+ming.add_turn("帮我查一下订单 ORD-2026001 发货了吗", "已通过顺丰发出")
+ming.add_turn("运费险怎么赔付？", "退货签收后自动理赔首重")
+ming.add_turn("客服几点下班？", "人工客服每日 9:00-22:00 在线")
+
+# 第 4 轮：虽然第 1 轮已滑出窗口，但实体卡片依然牢牢记着订单号！
+payload = ming.build_messages("你是电商客服。", "对了，我最开始问的那个订单能退货吗？")
+print(f"当前发给大模型的总消息条数：{len(payload)} 条（已自动瘦身！）")
+for m in payload:
+    print(f"[{m['role']}] {m['content']}")`,
+  },
+
+  "ch21-multi-agent": {
+    title: "动手试跑 21：Router 路由分诊 + 3 位专员多智能体协作",
+    code: `def policy_agent(query: str) -> str:
+    return "[政策专员 · 仅挂载 RAG 知识库] 已检索退换货条款：7 天未激活支持无理由退货，质量问题运费商家承担。"
+
+def order_agent(query: str) -> str:
+    return "[订单专员 · 仅挂载查单 SQL 工具] 已实时核验订单状态：ORD-2026001 已发货（顺丰 SF10293847）。"
+
+def human_handoff_agent(query: str) -> str:
+    return "[情绪安抚专员 · 仅挂载工单工具] 检测到高优先级情绪/投诉，已生成 P1 工单并秒转人工坐席！"
+
+def router_supervisor(user_query: str) -> dict:
+    """轻量路由分诊器：决定把问题派给哪位专员（线上可用极便宜的小模型做分类）"""
+    if any(k in user_query for k in ["投诉", "人工", "骗子", "差评"]):
+        route, fn = "human_handoff", human_handoff_agent
+    elif any(k in user_query for k in ["ORD-", "订单", "快递", "发货", "物流"]):
+        route, fn = "order_specialist", order_agent
+    else:
+        route, fn = "policy_specialist", policy_agent
+    return {"route": route, "reply": fn(user_query)}
+
+test_queries = [
+    "耳机拆封后还能 7 天无理由退货吗？",
+    "帮我查一下 ORD-2026001 到哪了？",
+    "你们发货太慢了，我要投诉找人工！",
+]
+
+for q in test_queries:
+    res = router_supervisor(q)
+    print(f"用户：{q}")
+    print(f"  -> 分诊路由：{res['route']}")
+    print(f"  -> 专员回复：{res['reply']}\\n")`,
+  },
+
+  "ch23-pii-trace": {
+    title: "动手试跑 23：可逆隐私脱敏器（Mask/Unmask）+ Trace 日志生成",
+    code: `import json
+import re
+import time
+
+def mask_pii(text: str):
+    """把手机号、身份证、邮箱替换成可逆占位符，返回 (脱敏文本, 本地映射表)"""
+    mapping = {}
+    patterns = [
+        ("PHONE", r"(?<!\\d)(1[3-9]\\d{9})(?!\\d)"),
+        ("IDCARD", r"(?<!\\d)(\\d{17}[\\dXx])(?!\\d)"),
+        ("EMAIL", r"([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+)"),
+    ]
+    masked = text
+    for label, pat in patterns:
+        idx = 1
+        def _repl(m):
+            nonlocal idx
+            token = f"[{label}_{idx}]"
+            mapping[token] = m.group(1)
+            idx += 1
+            return token
+        masked = re.sub(pat, _repl, masked)
+    return masked, mapping
+
+def unmask_pii(text: str, mapping: dict) -> str:
+    for token, raw in mapping.items():
+        text = text.replace(token, raw)
+    return text
+
+user_input = "我叫小明，手机 13800138000，邮箱 ming@example.com，身份证 11010119900101123X，帮查 ORD-2026001"
+safe_text, secret_map = mask_pii(user_input)
+
+print("1️⃣ 发给云端大模型的安全文本：")
+print("  ", safe_text)
+print("2️⃣ 仅保存在本地内存的映射表：")
+print("  ", secret_map)
+
+# 模拟大模型回复后，本地按需还原给用户自己看
+ai_reply = "已收到，我们会把物流短信发到您的手机 [PHONE_1] 并抄送 [EMAIL_1]。"
+print("3️⃣ 本地还原后的最终回复：")
+print("  ", unmask_pii(ai_reply, secret_map))
+
+# 4. 输出一条标准结构化 Trace 体检日志
+trace_log = {
+    "trace_id": f"tr_{int(time.time())}",
+    "pii_masked_count": len(secret_map),
+    "rag_hits": 2,
+    "tool_called": "query_order",
+    "tokens": {"input": 480, "output": 120},
+    "cost_cny": round((480 * 2 + 120 * 8) / 1_000_000, 6),
+    "latency_ms": 860,
+}
+print("\\n4️⃣ 结构化 Trace 行车记录仪日志：")
+print(json.dumps(trace_log, ensure_ascii=False, indent=2))`,
+  },
+};

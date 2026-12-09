@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>同步排队 vs 异步拿号：大白话看懂为什么异步这么快</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: #ffffff; color: #0f172a; padding: 16px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px;
+  }
+  .title { font-size: 13px; font-weight: 700; color: #1d4ed8; }
+  button {
+    padding: 6px 14px; border-radius: 7px; border: none; background: #2563eb;
+    color: #ffffff; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #1d4ed8; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  .panel {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .p-head { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 700; gap: 8px; }
+  .lane { display: flex; flex-direction: column; gap: 6px; }
+  .lane-row { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; font-size: 12px; color: #334155; font-weight: 500; }
+  .track {
+    height: 24px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px;
+    position: relative; overflow: hidden;
+  }
+  .seg {
+    position: absolute; top: 2px; bottom: 2px; border-radius: 4px;
+    font-size: 10px; display: flex; align-items: center; justify-content: center;
+    font-weight: 700; transition: width 0.08s linear;
+  }
+  .cpu { background: #2563eb; color: #ffffff; }
+  .wait { background: #f1f5f9; color: #475569; border: 1px dashed #94a3b8; }
+  .done { background: #10b981; color: #ffffff; }
+  .metric { font-size: 12px; color: #475569; background: #ffffff; border: 1px solid #e2e8f0; padding: 9px 11px; border-radius: 7px; line-height: 1.55; }
+  .metric strong { color: #d97706; font-family: monospace; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="title">场景类比：连续给 3 位客人点奶茶 / 连续问 AI 3 个问题（每次等 AI 思考 2 秒）</div>
+    <button id="runBtn">▶ 重新播放对比动画</button>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <div class="p-head">
+        <span style="color:#e11d48;">同步方式（柜台前死等做好才点下一杯）</span>
+        <span id="syncClock" style="font-family:monospace; color:#64748b;">0.0s</span>
+      </div>
+      <div class="lane">
+        <div class="lane-row"><span>提问 #1</span><div class="track" id="s1"></div></div>
+        <div class="lane-row"><span>提问 #2</span><div class="track" id="s2"></div></div>
+        <div class="lane-row"><span>提问 #3</span><div class="track" id="s3"></div></div>
+      </div>
+      <div class="metric">
+        总耗时：<strong id="syncTotal">6.6s</strong><br/>
+        特点：发完第 1 个问题就原地干等 AI 回答完，才肯发第 2 个问题，时间白白浪费在等待上。
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="p-head">
+        <span style="color:#059669;">异步方式（async/await：拿号立刻点下一杯）</span>
+        <span id="asyncClock" style="font-family:monospace; color:#64748b;">0.0s</span>
+      </div>
+      <div class="lane">
+        <div class="lane-row"><span>提问 #1</span><div class="track" id="a1"></div></div>
+        <div class="lane-row"><span>提问 #2</span><div class="track" id="a2"></div></div>
+        <div class="lane-row"><span>提问 #3</span><div class="track" id="a3"></div></div>
+      </div>
+      <div class="metric">
+        总耗时：<strong id="asyncTotal">2.4s</strong><br/>
+        特点：一口气把 3 个问题都发出去，谁先算完就先拿结果，效率直接快将近 3 倍！
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil(((document.querySelector(".wrap") || document.body.firstElementChild)?.getBoundingClientRect().height || 420) + 36) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap") || document.body.firstElementChild || document.body);
+
+const runBtn = document.getElementById("runBtn");
+let timer = null;
+
+function addSeg(id, cls, leftPct, widthPct, text) {
+  const el = document.createElement("div");
+  el.className = "seg " + cls;
+  el.style.left = leftPct + "%";
+  el.style.width = widthPct + "%";
+  el.textContent = text;
+  document.getElementById(id).appendChild(el);
+}
+
+function reset() {
+  ["s1","s2","s3","a1","a2","a3"].forEach(id => document.getElementById(id).innerHTML = "");
+  document.getElementById("syncClock").textContent = "0.0s";
+  document.getElementById("asyncClock").textContent = "0.0s";
+}
+
+function run() {
+  if (timer) clearInterval(timer);
+  reset();
+  runBtn.disabled = true;
+  let tick = 0;
+  const scale = 100 / 66;
+
+  timer = setInterval(() => {
+    tick++;
+    document.getElementById("syncClock").textContent = (tick / 10).toFixed(1) + "s";
+    document.getElementById("asyncClock").textContent = (Math.min(tick, 24) / 10).toFixed(1) + "s";
+
+    if (tick === 1) addSeg("s1", "cpu", 0, 2 * scale, "发");
+    if (tick === 3) addSeg("s1", "wait", 2 * scale, 18 * scale, "原地干等 AI...");
+    if (tick === 21) addSeg("s1", "done", 20 * scale, 2 * scale, "✓");
+
+    if (tick === 23) addSeg("s2", "cpu", 22 * scale, 2 * scale, "发");
+    if (tick === 25) addSeg("s2", "wait", 24 * scale, 18 * scale, "原地干等 AI...");
+    if (tick === 43) addSeg("s2", "done", 42 * scale, 2 * scale, "✓");
+
+    if (tick === 45) addSeg("s3", "cpu", 44 * scale, 2 * scale, "发");
+    if (tick === 47) addSeg("s3", "wait", 46 * scale, 18 * scale, "原地干等 AI...");
+    if (tick === 65) addSeg("s3", "done", 64 * scale, 2 * scale, "✓");
+
+    if (tick === 1) addSeg("a1", "cpu", 0, 2 * scale, "发");
+    if (tick === 2) addSeg("a2", "cpu", 1 * scale, 2 * scale, "发");
+    if (tick === 3) {
+      addSeg("a3", "cpu", 2 * scale, 2 * scale, "发");
+      addSeg("a1", "wait", 2 * scale, 18 * scale, "拿号并行等待");
+    }
+    if (tick === 4) addSeg("a2", "wait", 3 * scale, 18 * scale, "拿号并行等待");
+    if (tick === 5) addSeg("a3", "wait", 4 * scale, 18 * scale, "拿号并行等待");
+    if (tick === 21) addSeg("a1", "done", 20 * scale, 2 * scale, "✓");
+    if (tick === 22) addSeg("a2", "done", 21 * scale, 2 * scale, "✓");
+    if (tick === 23) addSeg("a3", "done", 22 * scale, 2 * scale, "✓");
+
+    if (tick >= 66) {
+      clearInterval(timer);
+      timer = null;
+      runBtn.disabled = false;
+      notifyHeight();
+    }
+  }, 55);
+}
+
+runBtn.onclick = run;
+run();
+</script>
+</body>
+</html>

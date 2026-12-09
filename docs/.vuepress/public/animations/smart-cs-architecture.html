@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>智能客服系统全链路路由动画</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: #ffffff; color: #0f172a; padding: 16px;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .scenarios {
+    display: flex; gap: 8px; flex-wrap: wrap;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px;
+  }
+  .sc-btn {
+    flex: 1; min-width: 210px; text-align: left;
+    padding: 8px 11px; border-radius: 8px; border: 1px solid #cbd5e1;
+    background: #ffffff; color: #334155; cursor: pointer; transition: all 0.2s;
+  }
+  .sc-btn:hover { border-color: #2563eb; }
+  .sc-btn.active { border-color: #2563eb; background: #eff6ff; color: #0f172a; box-shadow: 0 2px 8px rgba(37,99,235,0.12); }
+  .sc-tag { font-size: 11px; font-weight: 700; color: #2563eb; display: block; margin-bottom: 2px; }
+  .sc-q { font-size: 12px; }
+
+  .arch {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px;
+    display: grid; grid-template-columns: 1fr 1.2fr 1.3fr 1.1fr; gap: 10px; align-items: center;
+  }
+  @media (max-width: 740px) { .arch { grid-template-columns: 1fr; } }
+
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .box {
+    background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px;
+    padding: 10px; text-align: center; transition: all 0.3s;
+  }
+  .box.lit {
+    border-color: #10b981; background: #ecfdf5;
+    box-shadow: 0 4px 12px rgba(16,185,129,0.18); transform: translateY(-2px);
+  }
+  .box.warn {
+    border-color: #e11d48; background: #fff1f2;
+    box-shadow: 0 4px 12px rgba(225,29,72,0.18);
+  }
+  .b-title { font-size: 12.5px; font-weight: 700; color: #0f172a; }
+  .b-sub { font-size: 10.5px; color: #64748b; margin-top: 3px; }
+
+  .log {
+    background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 8px;
+    padding: 11px 14px; font-size: 12.5px; line-height: 1.6; min-height: 76px; color: #1e3a8a;
+  }
+  .log-step { color: #1d4ed8; font-weight: 700; margin-bottom: 3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="scenarios">
+    <button class="sc-btn active" data-sc="rag">
+      <span class="sc-tag">场景 A · 政策咨询 → RAG 检索</span>
+      <span class="sc-q">「非质量问题退货运费谁出？」</span>
+    </button>
+    <button class="sc-btn" data-sc="tool">
+      <span class="sc-tag">场景 B · 查单物流 → Tool Calling</span>
+      <span class="sc-q">「查一下 ORD-2026001 到哪了？」</span>
+    </button>
+    <button class="sc-btn" data-sc="human">
+      <span class="sc-tag">场景 C · 投诉维权 → 转人工工单</span>
+      <span class="sc-q">「发错货还不退，我要投诉找人工！」</span>
+    </button>
+  </div>
+
+  <div class="arch">
+    <div class="stack">
+      <div class="box" id="b-web"><div class="b-title">💬 网页客服页</div><div class="b-sub">浏览器对话界面</div></div>
+      <div class="box" id="b-api"><div class="b-title">⚡ FastAPI 接口</div><div class="b-sub">接收网页消息的总入口</div></div>
+    </div>
+
+    <div class="stack">
+      <div class="box" id="b-mem"><div class="b-title">🧠 记忆小本本</div><div class="b-sub">滑动窗口 + 摘要</div></div>
+      <div class="box" id="b-router"><div class="b-title">🧭 意图与情绪分诊</div><div class="b-sub">判断用户想干嘛</div></div>
+    </div>
+
+    <div class="stack">
+      <div class="box" id="b-rag"><div class="b-title">📚 知识库 RAG</div><div class="b-sub">翻找官方政策与出处</div></div>
+      <div class="box" id="b-tool"><div class="b-title">🔧 订单查库工具</div><div class="b-sub">SQLite 订单/物流查询</div></div>
+      <div class="box" id="b-human"><div class="b-title">🎧 人工工单系统</div><div class="b-sub">自动建单 + 坐席接管</div></div>
+    </div>
+
+    <div class="stack">
+      <div class="box" id="b-llm"><div class="b-title">🤖 AI 回复生成</div><div class="b-sub">组织清晰友好的答复</div></div>
+    </div>
+  </div>
+
+  <div class="log">
+    <div class="log-step" id="logStep">点击上方任意用户场景，观看全链路数据流转</div>
+    <div id="logBody"></div>
+  </div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil(((document.querySelector(".wrap") || document.body.firstElementChild)?.getBoundingClientRect().height || 420) + 36) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap") || document.body.firstElementChild || document.body);
+
+const flows = {
+  rag: [
+    { ids: ["b-web","b-api"], title: "1. 请求接入", body: "用户发送「非质量问题退货运费谁出？」，FastAPI 按 session_id 接收请求。" },
+    { ids: ["b-mem","b-router"], title: "2. 加载记忆与意图分诊", body: "读取最近会话上下文，分诊台判定意图 = policy_faq（政策咨询），情绪 = 平静。" },
+    { ids: ["b-rag"], title: "3. 知识库 RAG 检索", body: "在商城《退换货与运费政策》中找出最相关的 2 条片段，命中「运费险抵扣首重 / 否则买家承担」。" },
+    { ids: ["b-llm","b-web"], title: "4. 生成回复并返回网页", body: "AI 严格依据找到的政策片段生成回答，附上来源，并记入小本本。" },
+  ],
+  tool: [
+    { ids: ["b-web","b-api"], title: "1. 请求接入", body: "用户发送「查一下 ORD-2026001 到哪了？」，FastAPI 转发给客服大脑。" },
+    { ids: ["b-mem","b-router"], title: "2. 意图分诊判定", body: "分诊台识别到明确订单号 ORD-2026001，判定意图 = order_query（查单/物流）。" },
+    { ids: ["b-tool"], title: "3. 工具调用查真实订单库", body: "调用 query_order('ORD-2026001') 查询本地 SQLite 返回：顺丰 SF10293847，已到达深圳转运中心。" },
+    { ids: ["b-llm","b-web"], title: "4. 组织友好回复", body: "AI 将物流信息整理成贴心回复返回网页，同时记住该订单号方便下一轮追问。" },
+  ],
+  human: [
+    { ids: ["b-web","b-api"], title: "1. 请求接入", body: "用户发送「发错货还不退，我要投诉找人工！」，进入客服总入口。" },
+    { ids: ["b-mem","b-router"], title: "2. 高风险情绪拦截", body: "分诊台检测到客户处于愤怒投诉状态，直接触发人工兜底策略，不让 AI 硬聊！" },
+    { ids: ["b-human"], warn: true, title: "3. 自动创建人工工单", body: "调用 create_human_ticket() 把聊天记录和情绪等级写入工单库，生成工单号 TK-20261209-01。" },
+    { ids: ["b-llm","b-web"], warn: true, title: "4. 诚恳安抚 + 转接人工", body: "返回诚恳致歉与工单号，网页用醒目红框展示「专属人工客服已接入」。" },
+  ]
+};
+
+let timer = null;
+function play(key) {
+  if (timer) clearInterval(timer);
+  const seq = flows[key];
+  let i = 0;
+  function runStep() {
+    document.querySelectorAll(".box").forEach(b => b.classList.remove("lit","warn"));
+    const st = seq[i];
+    st.ids.forEach(id => document.getElementById(id).classList.add(st.warn ? "warn" : "lit"));
+    document.getElementById("logStep").textContent = st.title;
+    document.getElementById("logBody").textContent = st.body;
+    i = (i + 1) % seq.length;
+    notifyHeight();
+  }
+  runStep();
+  timer = setInterval(runStep, 2200);
+}
+
+document.querySelectorAll(".sc-btn").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".sc-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    play(btn.dataset.sc);
+  };
+});
+play("rag");
+</script>
+</body>
+</html>

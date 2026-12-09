@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LangGraph 状态图与人工审批暂停动画</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: #ffffff; color: #0f172a; padding: 16px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px;
+  }
+  .title { font-size: 13px; font-weight: 700; color: #1d4ed8; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    border: 1px solid #cbd5e1; background: #ffffff; color: #334155;
+    padding: 6px 12px; border-radius: 7px; font-size: 12px; cursor: pointer;
+  }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #ffffff; font-weight: 600; }
+  button.approve { background: #10b981; border-color: #10b981; color: #ffffff; font-weight: 600; }
+  button.reject { background: #ef4444; border-color: #ef4444; color: #ffffff; font-weight: 600; }
+
+  .flow {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px;
+  }
+  @media (max-width: 720px) { .flow { grid-template-columns: 1fr 1fr; } }
+
+  .node {
+    background: #ffffff; border: 2px solid #cbd5e1; border-radius: 9px; padding: 10px;
+    transition: all 0.25s;
+  }
+  .node.active { border-color: #2563eb; background: #eff6ff; box-shadow: 0 3px 10px rgba(37,99,235,0.14); }
+  .node.paused { border-color: #f59e0b; background: #fffbeb; box-shadow: 0 3px 10px rgba(245,158,11,0.18); }
+  .node.done { border-color: #10b981; background: #ecfdf5; }
+  .node-t { font-size: 12.5px; font-weight: 700; color: #0f172a; }
+  .node-s { font-size: 11.5px; color: #64748b; margin-top: 4px; line-height: 1.45; }
+
+  .state-card {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px;
+    display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px;
+  }
+  @media (max-width: 720px) { .state-card { grid-template-columns: 1fr; } }
+  .code {
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 7px; padding: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: #1e293b;
+    white-space: pre-wrap; line-height: 1.5;
+  }
+  .msg { font-size: 12.5px; line-height: 1.6; color: #334155; }
+  .hil-panel {
+    display: none; margin-top: 10px; padding: 10px; border-radius: 8px;
+    background: #fffbeb; border: 1px solid #fcd34d;
+  }
+  .hil-panel.show { display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="title">场景：用户申请「大额退款 ¥1,299」—— LangGraph 自动在敏感动作前暂停等人工审批</div>
+    <div class="btns">
+      <button id="stepBtn" class="primary">执行下一步 →</button>
+      <button id="resetBtn">重置</button>
+    </div>
+  </div>
+
+  <div class="flow">
+    <div class="node" id="n0"><div class="node-t">1. 意图识别节点</div><div class="node-s">识别出用户要退款，提取订单号与金额</div></div>
+    <div class="node" id="n1"><div class="node-t">2. 金额条件路由</div><div class="node-s">≤200元自动退；&gt;200元强制走人工审批</div></div>
+    <div class="node" id="n2"><div class="node-t">3. 人工审批断点</div><div class="node-s">interrupt() 暂停流程，保存当前 State</div></div>
+    <div class="node" id="n3"><div class="node-t">4. 执行与回复节点</div><div class="node-s">按审批结果调用退款接口或礼貌拒绝</div></div>
+  </div>
+
+  <div class="state-card">
+    <div>
+      <div style="font-size:12px; font-weight:700; color:#475569; margin-bottom:6px;">共享小纸条（Graph State 实时状态）</div>
+      <div class="code" id="stateBox"></div>
+    </div>
+    <div>
+      <div style="font-size:12px; font-weight:700; color:#475569; margin-bottom:6px;">当前流程说明</div>
+      <div class="msg" id="descBox"></div>
+      <div class="hil-panel" id="hilPanel">
+        <div style="font-size:12px; font-weight:700; color:#b45309; margin-bottom:8px;">⏸ 流程已安全暂停，请客服主管审批：</div>
+        <div class="btns">
+          <button id="approveBtn" class="approve">✅ 同意退款 ¥1,299</button>
+          <button id="rejectBtn" class="reject">❌ 驳回申请</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil(((document.querySelector(".wrap") || document.body.firstElementChild)?.getBoundingClientRect().height || 420) + 36) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap") || document.body.firstElementChild || document.body);
+
+let step = 0;
+
+function render(stateObj, desc, activeIdx, mode = "active", showHil = false) {
+  ["n0", "n1", "n2", "n3"].forEach((id, i) => {
+    const el = document.getElementById(id);
+    el.className = "node";
+    if (i < activeIdx) el.classList.add("done");
+    else if (i === activeIdx) el.classList.add(mode);
+  });
+  document.getElementById("stateBox").textContent = JSON.stringify(stateObj, null, 2);
+  document.getElementById("descBox").innerHTML = desc;
+  document.getElementById("hilPanel").classList.toggle("show", showHil);
+  notifyHeight();
+}
+
+function advance() {
+  if (step === 0) {
+    render(
+      { order_id: "ORD-2026001", amount: 1299, intent: "refund", approved: null, status: "parsed" },
+      "第 1 步完成：AI 提取出订单号 <strong>ORD-2026001</strong>，金额 <strong>¥1,299</strong>，写进共享 State。",
+      0, "active", false
+    );
+    step = 1;
+  } else if (step === 1) {
+    render(
+      { order_id: "ORD-2026001", amount: 1299, intent: "refund", need_human: true, approved: null, status: "routed" },
+      "第 2 步完成：条件边判断 <code>amount &gt; 200</code>，禁止 AI 擅自打款，自动路由到「人工审批断点」。",
+      1, "active", false
+    );
+    step = 2;
+  } else if (step === 2) {
+    render(
+      { order_id: "ORD-2026001", amount: 1299, need_human: true, approved: null, status: "PAUSED_FOR_HUMAN" },
+      "第 3 步触发 <strong>Human-in-the-Loop（人工介入）</strong>：图流程自动冻结并存档到 Checkpointer，等待你在下方点击同意或驳回。",
+      2, "paused", true
+    );
+    step = 3;
+  }
+}
+
+document.getElementById("approveBtn").onclick = () => {
+  render(
+    { order_id: "ORD-2026001", amount: 1299, approved: true, status: "REFUND_SUCCESS" },
+    "主管点击了<strong>同意</strong>！LangGraph 从断点恢复运行，自动调用退款接口，并回复用户：「您的 ¥1,299 退款已审批通过，预计 1-3 个工作日原路退回。」",
+    3, "done", false
+  );
+  step = 4;
+};
+
+document.getElementById("rejectBtn").onclick = () => {
+  render(
+    { order_id: "ORD-2026001", amount: 1299, approved: false, status: "REFUND_REJECTED" },
+    "主管点击了<strong>驳回</strong>！LangGraph 从断点恢复运行，跳过退款接口，回复用户：「抱歉，经人工核查该订单暂不符合大额直退条件，专属专员将致电为您处理。」",
+    3, "done", false
+  );
+  step = 4;
+};
+
+document.getElementById("stepBtn").onclick = advance;
+document.getElementById("resetBtn").onclick = () => { step = 0; advance(); };
+advance();
+</script>
+</body>
+</html>

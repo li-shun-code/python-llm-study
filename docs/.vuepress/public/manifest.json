@@ -1,0 +1,19 @@
+{
+  "name": "Python 大模型应用开发实战",
+  "short_name": "Python AI 实战",
+  "description": "零基础学 Python 大模型应用开发：28 篇图解教程 + 12 关 Agent 场景实验室 + 企业级智能客服实战",
+  "start_url": "/python-llm-study/",
+  "scope": "/python-llm-study/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/python-llm-study/apple-touch-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

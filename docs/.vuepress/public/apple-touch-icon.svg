@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
+  <rect width="180" height="180" rx="40" fill="#ffffff"/>
+  <rect x="6" y="6" width="168" height="168" rx="34" fill="#ffffff" stroke="#e2e8f0" stroke-width="4"/>
+  <circle cx="90" cy="76" r="34" fill="#eff6ff" stroke="#2563eb" stroke-width="6"/>
+  <path d="M77 74 C77 67, 85 67, 85 74 M95 74 C95 67, 103 67, 103 74" stroke="#2563eb" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <path d="M76 88 Q90 98 104 88" stroke="#2563eb" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <text x="90" y="142" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="22" font-weight="700" fill="#0f172a">PyAI</text>
+</svg>

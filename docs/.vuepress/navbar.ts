@@ -6,25 +6,25 @@ export default navbar([
     link: "/",
   },
   {
+    text: "Python 基础",
+    link: "/python-basics/01-setup-and-first-code",
+  },
+  {
     text: "AI 大模型",
     children: [
       {
-        text: "系统教程（01~24）",
+        text: "系统教程（06~24）",
         children: [
           {
-            text: "① Python 与开发基石（01~05）",
-            link: "/python-basics/01-setup-and-first-code",
-          },
-          {
-            text: "② 大模型核心能力（06~11）",
+            text: "① 大模型核心能力（06~11）",
             link: "/llm-core/06-llm-principles-and-tokens",
           },
           {
-            text: "③ RAG 知识库与查库（12~16）",
+            text: "② RAG 知识库与查库（12~16）",
             link: "/rag-data/12-document-parsing",
           },
           {
-            text: "④ Agent、框架与上线（17~24）",
+            text: "③ Agent、框架与上线（17~24）",
             link: "/agent-ops/17-function-calling",
           },
         ],
@@ -41,8 +41,8 @@ export default navbar([
             link: "/agent-lab/llm-pitfalls-solutions",
           },
           {
-            text: "📖 报错急救与黑话词典",
-            link: "/python-basics/troubleshooting-guide",
+            text: "📖 大模型黑话速查词典",
+            link: "/python-basics/glossary",
           },
         ],
       },

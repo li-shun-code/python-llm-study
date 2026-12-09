@@ -143,45 +143,49 @@ export default sidebar({
     },
   ],
 
-  // 分区 6：计算机网络实战核心课（独立 8 章完整课程）
+  // 分区 6：计算机网络零基础 12 章完整课程
   "/computer-networks/": [
     {
-      text: "课程导读与路线图",
+      text: "课程导读与学习地图",
       collapsible: false,
       children: [
         "00-overview.md",
       ],
     },
     {
-      text: "一 · 底层寻址与局域网",
+      text: "一 · 底层通信基石（第 1~3 章）",
       collapsible: false,
       children: [
-        "01-network-layers-and-addressing.md",
-        "02-subnet-arp-icmp-and-lan.md",
+        "01-what-is-network-and-performance.md",
+        "02-physical-layer-and-media.md",
+        "03-data-link-layer-mac-and-switch.md",
       ],
     },
     {
-      text: "二 · 传输层与加密",
+      text: "二 · 网络层与全球寻址（第 4~5 章）",
       collapsible: false,
       children: [
-        "03-tcp-udp-and-tls.md",
-        "04-tcp-deep-dive-and-tuning.md",
+        "04-ip-binary-and-subnet-cidr.md",
+        "05-arp-icmp-dhcp-and-routing.md",
       ],
     },
     {
-      text: "三 · 应用层与现代 Web",
+      text: "三 · 传输层与可靠通信（第 6~8 章）",
       collapsible: false,
       children: [
-        "05-http-api-and-streaming.md",
-        "06-http-evolution-cache-and-auth.md",
+        "06-ports-udp-and-reliable-transmission.md",
+        "07-tcp-handshake-and-flow-control.md",
+        "08-tcp-states-and-troubleshooting.md",
       ],
     },
     {
-      text: "四 · 工程实战与安全抓包",
+      text: "四 · 应用层与工程安全（第 9~12 章）",
       collapsible: false,
       children: [
-        "07-proxy-cors-and-troubleshooting.md",
-        "08-network-security-and-packet-capture.md",
+        "09-dns-ftp-email-and-url-journey.md",
+        "10-http-sse-websocket-and-evolution.md",
+        "11-https-tls-and-network-security.md",
+        "12-cors-nginx-socket-and-tools.md",
       ],
     },
   ],

@@ -286,96 +286,216 @@ const QUIZ_BANK: Record<string, { title: string; questions: QuizQ[] }> = {
     ],
   },
   "net-1": {
-    title: "计算机网络第 1 章（分层、IP 与端口）通关自测",
+    title: "计算机网络第 1 章（网络概述与性能指标）通关自测",
     questions: [
       {
-        question: "把 FastAPI 后端打包进 Docker 容器运行时，--host 参数应该监听哪个地址才能让宿主机正常访问？",
-        options: ["127.0.0.1（仅本机回环）", "0.0.0.0（全网卡监听）", "192.168.0.1"],
+        question: "家里办了“100 兆（100 Mbps）宽带”，用浏览器下载大文件时理论最高速度大约是多少 MB/s？",
+        options: ["100 MB/s", "12.5 MB/s（因为 1 Byte = 8 bit，100 ÷ 8 = 12.5）", "50 MB/s"],
         answer: 1,
-        explain: "容器内如果只监听 127.0.0.1，只有容器自己内部能连，宿主机做端口映射也连不进去；必须监听 0.0.0.0。",
+        explain: "宽带速率单位是 bps（小 b，比特每秒），下载软件显示的是 B/s（大 B，字节每秒），两者相差 8 倍。",
       },
       {
-        question: "在 TCP/IP 四层模型中，IP 地址和端口号（Port）分别位于哪一层？",
+        question: "为什么现代互联网采用“分组交换”而不是像早期电话那样用“电路交换”？",
         options: [
-          "IP 在网络层（找哪台电脑），端口在传输层（找电脑里的哪个程序）",
-          "IP 和端口都在应用层",
-          "端口在网络层，IP 在传输层",
+          "分组交换把数据拆成小包裹共享公路，既不独占浪费线路，某条光缆断了还能自动绕路",
+          "因为电路交换不能传文字",
+          "因为分组交换不需要路由器",
         ],
         answer: 0,
-        explain: "IP 负责把包裹送到目标写字楼（主机），端口负责在传输层把数据交给具体房间号（进程）。",
+        explain: "计算机发数据经常一阵一阵的，分组交换能按需共享带宽、多路并发且抗毁性强。",
       },
       {
-        question: "家里 10 台手机电脑连同一个 Wi-Fi，为什么都能共用运营商分配的 1 个公网 IP 上网？",
-        options: ["因为每台设备自己随机换公网 IP", "靠路由器的 NAT（网络地址转换）统一对外转发和回传", "因为 DNS 替它们合并了流量"],
-        answer: 1,
-        explain: "NAT 让局域网内网 IP（如 192.168.x.x）通过路由器共享同一个公网 IP 访问互联网。",
+        question: "晚高峰打游戏突然“跳 Ping 卡顿”，甚至出现丢包，通常是 4 种时延里的哪一种飙高了？",
+        options: ["排队时延（路由器门口堵车排队，队列满时直接丢包）", "光速传播时延", "网卡插头接触不良"],
+        answer: 0,
+        explain: "光速传播时延是物理距离决定的基本不变，晚高峰堵车主要卡在路由器的排队时延和队列溢出丢包。",
       },
     ],
   },
   "net-2": {
-    title: "计算机网络第 2 章（子网掩码 CIDR、ARP 与局域网）通关自测",
+    title: "计算机网络第 2 章（物理层与传输介质）通关自测",
     questions: [
       {
-        question: "配置云服务器安全组时，只想放行你自己办公室的单个 IP（如 203.0.113.5），CIDR 应该写成什么？",
-        options: ["203.0.113.5/32", "203.0.113.5/24", "0.0.0.0/0"],
-        answer: 0,
-        explain: "/32 表示 32 位全部锁死，只匹配这唯一 1 台机器；0.0.0.0/0 则是对全世界公网开放，数据库端口严禁这样配。",
-      },
-      {
-        question: "同一局域网内，你的电脑知道网关的 IP（192.168.1.1），但不知道它的 MAC 地址，会用什么协议查询？",
-        options: ["DNS", "ARP（地址解析协议）", "HTTP"],
-        answer: 1,
-        explain: "ARP 在局域网内发广播“谁的 IP 是 192.168.1.1”，由目标机器单播回复自己的 MAC 地址。",
-      },
-      {
-        question: "执行 traceroute 查看数据包一路经过了哪些路由器，它巧妙利用了 IP 包里的什么机制和协议？",
+        question: "普通家用网线（双绞线）和入户玻璃光纤相比，为什么跨省长途骨干网全都用光纤？",
         options: [
-          "递增 TTL（每跳减 1，归零触发路由器返回 ICMP 超时报文）",
-          "不断增大 HTTP 请求体大小",
-          "利用 DHCP 重新分配 IP",
+          "网线超过 100 米电信号就严重衰减，而光纤靠光全反射损耗极低、抗电磁干扰且带宽极大",
+          "因为光纤比铜线更耐折弯",
+          "因为网线不能传数字 0 和 1",
         ],
         answer: 0,
-        explain: "traceroute 把 TTL 从 1、2、3 逐次递增，每跳路由器把 TTL 减到 0 时都会回发一条 ICMP Time Exceeded，从而暴露沿途每一跳。",
+        explain: "双绞线有效传输距离通常只有 100 米；单模光纤可以跑几十公里甚至跨洋海底光缆，配合波分复用带宽惊人。",
+      },
+      {
+        question: "早期的物理层多口设备“集线器（Hub）”为什么会被现代网络淘汰？",
+        options: [
+          "它完全看不懂地址，收到包就无脑复制发给所有口，既不安全又极易引发“冲突撞车”",
+          "它太贵了",
+          "它只能插 2 根网线",
+        ],
+        answer: 0,
+        explain: "集线器所有网口共享同一个冲突域，同一时刻只能有 1 台电脑说话，效率极低。",
+      },
+      {
+        question: "家里无线路由器同时发出 2.4GHz 和 5GHz 两个 Wi-Fi，穿两堵水泥墙的卧室连哪个更稳？",
+        options: ["2.4GHz（波长长、穿墙能力强，虽然极限速度比 5GHz 慢）", "5GHz（穿墙最强）", "两个穿墙完全一样"],
+        answer: 0,
+        explain: "频率越低穿墙越强，2.4GHz 穿墙远但易受干扰，5GHz 速度快但穿墙衰减明显。",
       },
     ],
   },
   "net-3": {
-    title: "计算机网络第 3 章（TCP、UDP 与 HTTPS）通关自测",
+    title: "计算机网络第 3 章（数据链路层、MAC 与交换机）通关自测",
     questions: [
       {
-        question: "开发一个“实时语音对话 Agent”和一个“调用大模型 JSON 接口”，传输层分别更适合选什么？",
+        question: "数据链路层为了防止“数据正文里刚好出现结束标记”导致提前截断，采用什么办法实现透明传输？",
+        options: [
+          "转义字符或零比特填充法（比如每看到连续 5 个 1 就强行插一个 0）",
+          "直接把用户图片删掉",
+          "改用 UDP 传输",
+        ],
+        answer: 0,
+        explain: "发送方通过字节填充或零比特填充打破结束符形态，接收方再自动还原，就能透明传输任意内容。",
+      },
+      {
+        question: "同一台二层交换机上插了 A、B、C 三台电脑，A 给 B 发数据时，为什么 C 收不到也不会干扰？",
+        options: [
+          "交换机通过自学习记录了每台电脑的 MAC 地址对应哪个网口，直接点对点转发，隔离了冲突域",
+          "因为交换机把 C 断电了",
+          "因为 MAC 地址是加密的",
+        ],
+        answer: 0,
+        explain: "交换机维护着一张“MAC 地址 -> 端口号”转发表，查到后精准直达目标端口。",
+      },
+      {
+        question: "以太网规定一帧数据正文的最大长度（MTU）通常是 1500 字节，那么 MAC 地址的长度是多少？",
+        options: ["48 位（6 字节，例如 a4:83:e7:12:34:56）", "32 位（4 字节）", "128 位（16 字节）"],
+        answer: 0,
+        explain: "MAC 地址出厂烧录在网卡里，固定 48 位（6 字节），通常写成 6 组十六进制数。",
+      },
+    ],
+  },
+  "net-4": {
+    title: "计算机网络第 4 章（二进制、IP 与 CIDR）通关自测",
+    questions: [
+      {
+        question: "IPv4 地址每段数字最大为什么只能写到 255？",
+        options: [
+          "因为每段占 8 个二进制位，8 个 1（11111111）加起来刚好等于 255",
+          "因为人类规定不能超过 255",
+          "因为每段只有 4 位二进制",
+        ],
+        answer: 0,
+        explain: "IPv4 总共 32 位分成 4 段，每段 8 位（00000000 ~ 11111111），对应十进制就是 0 ~ 255。",
+      },
+      {
+        question: "网段 192.168.1.0/24 对应的子网掩码和实际可分配给设备的 IP 数量分别是？",
+        options: [
+          "子网掩码 255.255.255.0，可用 254 台（去掉全 0 网络地址和全 1 广播地址）",
+          "子网掩码 255.255.0.0，可用 256 台",
+          "子网掩码 255.255.255.255，可用 1 台",
+        ],
+        answer: 0,
+        explain: "/24 表示前 24 位为网络位（255.255.255.0），剩 8 位主机位共 256 个地址，减去头尾 2 个保留地址剩 254 个。",
+      },
+      {
+        question: "家里 10 台手机电脑连同一个 Wi-Fi，为什么都能共用运营商分配的 1 个公网 IP 上网？",
+        options: ["靠路由器的 NAT（网络地址转换）统一对外转发和回传", "每台手机自己随机抢公网 IP", "靠交换机自学习"],
+        answer: 0,
+        explain: "内网设备用私网 IP（如 192.168.x.x），经过家里路由器时由 NAT 统一转成公网 IP 通信。",
+      },
+    ],
+  },
+  "net-5": {
+    title: "计算机网络第 5 章（ARP、DHCP、ICMP 与路由）通关自测",
+    questions: [
+      {
+        question: "新手机连上咖啡厅 Wi-Fi 后 1 秒内自动拿到了 IP、掩码、网关和 DNS，靠的是哪个协议？",
+        options: ["DHCP（通过 Discover-Offer-Request-ACK 四步动态分配）", "ARP", "SMTP"],
+        answer: 0,
+        explain: "DHCP 负责给新接入局域网的设备自动租借 IP 地址及全套网络配置。",
+      },
+      {
+        question: "你的电脑想访问百度（外网 IP），出发前它会用 ARP 协议广播询问谁的 MAC 地址？",
+        options: [
+          "询问家里“默认网关（路由器）”的 MAC 地址，因为要先交给网关转发出去",
+          "直接广播问百度北京机房服务器的 MAC 地址",
+          "不需要 MAC 地址",
+        ],
+        answer: 0,
+        explain: "ARP 广播只在当前局域网内有效，跨网段访问时目的 MAC 永远填下一跳默认网关的 MAC。",
+      },
+      {
+        question: "路由器路由表里同时存在 192.168.0.0/16 和 192.168.1.0/24 都能匹配目的 IP 192.168.1.88，它会走哪条？",
+        options: ["192.168.1.0/24（遵循最长前缀匹配原则，/24 比 /16 更精确）", "192.168.0.0/16", "随机选一条"],
+        answer: 0,
+        explain: "路由表查表铁律是“最长前缀匹配”，前缀越长代表范围越精确，优先命中。",
+      },
+    ],
+  },
+  "net-6": {
+    title: "计算机网络第 6 章（端口、UDP 与可靠传输）通关自测",
+    questions: [
+      {
+        question: "开发一个“实时语音通话系统”和一个“调用大模型 JSON 接口”，传输层分别更适合选什么？",
         options: [
           "实时语音优先低延迟的 UDP；大模型 JSON/SSE 接口必选可靠的 TCP",
           "两个都必须用 UDP",
           "实时语音用 TCP，JSON 接口用 UDP",
         ],
         answer: 0,
-        explain: "语音对延迟极度敏感、偶尔丢一帧无妨，适合 UDP；JSON 和文本少一个字节就会解析报错，必须用 100% 可靠的 TCP。",
+        explain: "语音对延迟极度敏感、偶尔丢一帧无妨，适合 UDP；JSON 和文本少一个字节就会解析报错，必须用 TCP。",
+      },
+      {
+        question: "为什么“停等协议（发 1 个等 1 个）”效率太低，必须演进成“滑动窗口”？",
+        options: [
+          "因为等待往返确认（RTT）期间线路完全闲着，滑动窗口允许一口气连发多个包形成流水线",
+          "因为停等协议不能设置超时重传",
+          "因为滑动窗口不用确认 ACK",
+        ],
+        answer: 0,
+        explain: "滑动窗口让发送方不必傻等上一个包的回执就能持续发送，极大提升了跨城长距离带宽利用率。",
+      },
+      {
+        question: "在网络工程里常说的“套接字（Socket）”由哪两部分组成？",
+        options: ["IP 地址 + 端口号（例如 192.168.1.10:8000）", "MAC 地址 + 域名", "子网掩码 + 网关"],
+        answer: 0,
+        explain: "IP 锁定哪台机器，端口号锁定机器里的哪个软件进程，两者合称 Socket。",
+      },
+    ],
+  },
+  "net-7": {
+    title: "计算机网络第 7 章（TCP 报文、握手与拥塞控制）通关自测",
+    questions: [
+      {
+        question: "TCP 三次握手第 ① 步客户端发 SYN=1, seq=100，第 ② 步服务器回复时 ack 确认号应该填多少？",
+        options: ["ack = 101（因为 SYN 消耗 1 个序号，表示盼你下次从 101 发）", "ack = 100", "ack = 0"],
+        answer: 0,
+        explain: "确认号 ack 表示“期待对方下一个发送的字节序号”，SYN 约定占 1 个序号，故 ack = 100 + 1 = 101。",
       },
       {
         question: "TCP 断开连接为什么需要“四次挥手”，比建立连接的“三次握手”多一次？",
         options: [
-          "因为 TCP 规定断开必须多发一次确认密码",
-          "因为服务器收到关闭请求时可能还有剩余数据没发完，必须先回 ACK，发完数据后再单独发 FIN",
-          "因为网络在断开时一定会丢一次包",
+          "因为服务器收到 FIN 时可能还有剩余数据没发完，必须先回 ACK，发完数据后再单独发 FIN",
+          "因为 TCP 规定断开必须多输一次密码",
+          "因为断开时一定会丢包",
         ],
-        answer: 1,
+        answer: 0,
         explain: "TCP 是全双工通信，服务端收到 FIN 后往往还要把缓冲区里剩余数据发完，因此 ACK 和 FIN 拆成了两步。",
       },
       {
-        question: "HTTPS（TLS）在实际传输大量对话数据时，采用的是哪种加密策略？",
+        question: "TCP 的“流量控制”和“拥塞控制”分别在照顾谁？",
         options: [
-          "全程只用非对称加密",
-          "握手阶段用非对称加密 + CA 证书安全协商出一把临时密钥，后续全程用高速的对称加密传输数据",
-          "只加密网址，不加密请求体 Body",
+          "流量控制照顾接收方内存缓冲区（防撑爆）；拥塞控制照顾中间整个网络公路（防路由器堵死）",
+          "两个完全一样，都是照顾接收方",
+          "流量控制只用于 UDP",
         ],
-        answer: 1,
-        explain: "非对称加密安全但慢，对称加密极快；HTTPS 巧妙结合两者优势，兼顾安全性与传输性能。",
+        answer: 0,
+        explain: "流量控制靠接收方汇报的 rwnd 窗口；拥塞控制靠慢启动、拥塞避免、快重传动态探测网络路况。",
       },
     ],
   },
-  "net-4": {
-    title: "计算机网络第 4 章（TCP 进阶与线上排障）通关自测",
+  "net-8": {
+    title: "计算机网络第 8 章（TCP 状态机、粘包与排障）通关自测",
     questions: [
       {
         question: "线上用 ss -ant 排查发现服务器堆积了成千上万个 CLOSE_WAIT 连接，最可能的原因是？",
@@ -390,11 +510,11 @@ const QUIZ_BANK: Record<string, { title: string; questions: QuizQ[] }> = {
       {
         question: "HTTP Keep-Alive 和 TCP Keepalive 的核心区别是什么？",
         options: [
-          "完全是同一个东西",
           "HTTP Keep-Alive 是应用层复用 TCP 长连接发多个请求；TCP Keepalive 是传输层定时发空包探测对端是否死机",
+          "完全是同一个东西",
           "HTTP Keep-Alive 只用于 UDP",
         ],
-        answer: 1,
+        answer: 0,
         explain: "一个是为了少握手、提性能（应用层长连接复用），一个是为了清理死链（传输层心跳保活）。",
       },
       {
@@ -405,44 +525,54 @@ const QUIZ_BANK: Record<string, { title: string; questions: QuizQ[] }> = {
           "因为网卡驱动有 Bug",
         ],
         answer: 0,
-        explain: "TCP 只保证字节按序到达，不管你发了几次 send()，因此协议设计上常用分隔符（如 \\r\\n\\r\\n）或长度头（Content-Length）划分消息。",
+        explain: "TCP 只保证字节按序到达，不管你发了几次 send()，因此协议设计上常用分隔符（如 \r\n\r\n）或长度头（Content-Length）划分消息。",
       },
     ],
   },
-  "net-5": {
-    title: "计算机网络第 5 章（HTTP API 与 SSE 流式）通关自测",
+  "net-9": {
+    title: "计算机网络第 9 章（DNS、FTP/邮件与 URL 全景）通关自测",
+    questions: [
+      {
+        question: "你的电脑向本地 DNS 发起域名查询（“你帮我查到底给我结果”）属于什么查询？本地 DNS 向根/顶级服务器逐级问路属于什么查询？",
+        options: [
+          "前者是递归查询，后者是迭代查询",
+          "两个都是递归查询",
+          "前者是迭代查询，后者是递归查询",
+        ],
+        answer: 0,
+        explain: "本地 DNS 替你跑腿问到底叫递归；根服务器只告诉你下一站去问谁，不替你跑腿，叫迭代。",
+      },
+      {
+        question: "现代邮箱客户端（手机和电脑同时收邮件，手机删一封电脑也同步消失）主要用哪种收信协议？",
+        options: ["IMAP（云端双向同步）", "POP3（下载到本地默认删云端）", "SMTP（只管发信）"],
+        answer: 0,
+        explain: "SMTP 负责发信，POP3 偏本地离线下载，IMAP 支持多设备与服务器双向同步。",
+      },
+      {
+        question: "在浏览器输入网址按回车后，在发送真正的 HTTP GET 请求之前，通常需要先完成哪三件事？",
+        options: [
+          "DNS 解析查 IP → ARP 查网关 MAC → TCP 三次握手（及 HTTPS 的 TLS 握手）",
+          "直接发 HTTP 请求，不需要其他步骤",
+          "先发 SMTP 再发 FTP",
+        ],
+        answer: 0,
+        explain: "先查到对方 IP，再经由三次握手与 TLS 建好安全通道（底层靠 ARP 找网关），最后才发送 HTTP 报文。",
+      },
+    ],
+  },
+  "net-10": {
+    title: "计算机网络第 10 章（HTTP、SSE 与 HTTP/3）通关自测",
     questions: [
       {
         question: "调用大模型 API 时分别收到 401 和 429 状态码，正确的处理方式是？",
         options: [
-          "401 和 429 都应该立刻无限循环重试",
           "401（密钥错误）立即停止并核对 API Key，不要重试；429（限流）采用指数退避延迟重试",
+          "401 和 429 都应该立刻无限循环重试",
           "429 应该直接卸载 Python",
         ],
-        answer: 1,
+        answer: 0,
         explain: "400/401/403/404 属于参数或认证错误，重试毫无意义；429 和 5xx 才是适合指数退避重试的临时故障。",
       },
-      {
-        question: "大模型网页端“逐字打字机”输出（OpenAI / DeepSeek 标准），底层最常用的协议是？",
-        options: [
-          "SSE（Server-Sent Events，响应头为 text/event-stream 的单向流式推送）",
-          "每隔 10 毫秒发一次短轮询",
-          "FTP 文件传输协议",
-        ],
-        answer: 0,
-        explain: "文本对话只需要服务端单向持续把生成的 token 推给前端，基于普通 HTTP 的 SSE 最轻巧、兼容性最好。",
-      },
-      {
-        question: "在标准大模型 SSE 流式响应中，客户端读到哪一行就知道 AI 已经完整说完、可以关闭流了？",
-        options: ["data: [DONE]", "HTTP/1.1 404", "content: null"],
-        answer: 0,
-        explain: "OpenAI 兼容格式的 SSE 流会逐帧发送 data: {...}，全部生成完毕后以 data: [DONE] 作为结束标记。",
-      },
-    ],
-  },
-  "net-6": {
-    title: "计算机网络第 6 章（HTTP 演进、缓存与鉴权）通关自测",
-    questions: [
       {
         question: "HTTP/3（QUIC）为什么放弃 TCP 改用基于 UDP 实现？",
         options: [
@@ -455,24 +585,45 @@ const QUIZ_BANK: Record<string, { title: string; questions: QuizQ[] }> = {
       },
       {
         question: "浏览器带着 If-None-Match（ETag 指纹）去问服务器资源有没有更新，如果文件没变，服务器会返回什么状态码？",
-        options: ["200 OK 并重新传一遍大文件", "304 Not Modified（协商缓存命中，不传正文直接用本地缓存）", "404 Not Found"],
-        answer: 1,
+        options: ["304 Not Modified（协商缓存命中，不传正文直接用本地缓存）", "200 OK 并重新传一遍大文件", "404 Not Found"],
+        answer: 0,
         explain: "304 Not Modified 是协商缓存命中的标志，告诉浏览器本地缓存依然有效，大幅节省带宽。",
-      },
-      {
-        question: "关于 JWT（JSON Web Token），下面哪句话是正确的？",
-        options: [
-          "JWT 正文默认经过加密，可以放心把用户明文密码塞进去",
-          "JWT 正文只是 Base64 编码（防篡改但不保密），严禁在里面存放密码等敏感机密",
-          "JWT 必须每次查 MySQL 才能校验",
-        ],
-        answer: 1,
-        explain: "JWT 靠签名防止被篡改，但 Payload 任何人都能 Base64 解码看到，绝不能放密码。",
       },
     ],
   },
-  "net-7": {
-    title: "计算机网络第 7 章（CORS、代理与排障）通关自测",
+  "net-11": {
+    title: "计算机网络第 11 章（HTTPS/TLS 与网络安全）通关自测",
+    questions: [
+      {
+        question: "HTTPS（TLS）在实际传输大量对话数据时，采用的是哪种加密策略？",
+        options: [
+          "握手阶段用非对称加密 + CA 证书安全协商出一把临时密钥，后续全程用高速的对称加密传输数据",
+          "全程只用非对称加密",
+          "只加密网址，不加密请求体 Body",
+        ],
+        answer: 0,
+        explain: "非对称加密安全但慢，对称加密极快；HTTPS 巧妙结合两者优势，兼顾安全性与传输性能。",
+      },
+      {
+        question: "给登录 Cookie 加上 HttpOnly 属性，主要是为了防御哪种攻击偷走 Cookie？",
+        options: ["XSS（跨站脚本攻击，防止恶意 JS 读取 document.cookie）", "SYN Flood 攻击", "DNS 劫持"],
+        answer: 0,
+        explain: "HttpOnly 禁止浏览器里的 JavaScript 读取该 Cookie，能大幅降低 XSS 攻击窃取登录凭证的风险。",
+      },
+      {
+        question: "配置云服务器安全组时，数据库 MySQL（3306 端口）能不能对 0.0.0.0/0 开放？",
+        options: [
+          "绝对禁止！应只对内网或指定固定 IP（/32）开放，公网只开放 80/443",
+          "可以，方便随时随地连",
+          "必须对 0.0.0.0/0 开放才能启动",
+        ],
+        answer: 0,
+        explain: "遵循最小权限原则，数据库和缓存端口一旦对 0.0.0.0/0 公网开放，几分钟内就会遭到自动化扫描与爆破攻击。",
+      },
+    ],
+  },
+  "net-12": {
+    title: "计算机网络第 12 章（CORS、代理与排障抓包）通关自测",
     questions: [
       {
         question: "前端网页（localhost:5173）调后端（localhost:8000）报 CORS 错，但用 Python httpx 调同一个接口却成功，为什么？",
@@ -495,23 +646,6 @@ const QUIZ_BANK: Record<string, { title: string; questions: QuizQ[] }> = {
         explain: "Nginx 默认开启代理缓冲，会破坏 SSE 的实时逐字推送效果，代理流式接口务必关闭 proxy_buffering。",
       },
       {
-        question: "本地启动 FastAPI 时报错 Address already in use（8000 端口被占用），在 macOS / Linux 终端怎么快速查出是谁占的？",
-        options: ["lsof -i :8000", "ping 8000", "nslookup 8000"],
-        answer: 0,
-        explain: "lsof -i :8000 可以立刻列出占用 8000 端口的进程名与 PID，方便决定是否 kill 释放。",
-      },
-    ],
-  },
-  "net-8": {
-    title: "计算机网络第 8 章（网络安全攻防与抓包实战）通关自测",
-    questions: [
-      {
-        question: "给登录 Cookie 加上 HttpOnly 属性，主要是为了防御哪种攻击偷走 Cookie？",
-        options: ["XSS（跨站脚本攻击，防止恶意 JS 读取 document.cookie）", "SYN Flood 攻击", "DNS 劫持"],
-        answer: 0,
-        explain: "HttpOnly 禁止浏览器里的 JavaScript 读取该 Cookie，能大幅降低 XSS 攻击窃取登录凭证的风险。",
-      },
-      {
         question: "想在 Linux 服务器上抓取 8000 端口的所有流量并保存为 capture.pcap 拖回本地用 Wireshark 分析，应运行哪条命令？",
         options: [
           "sudo tcpdump -i any port 8000 -w capture.pcap",
@@ -520,12 +654,6 @@ const QUIZ_BANK: Record<string, { title: string; questions: QuizQ[] }> = {
         ],
         answer: 0,
         explain: "tcpdump 的 -i any 表示监听所有网卡，port 8000 过滤端口，-w 保存为标准 .pcap 抓包文件。",
-      },
-      {
-        question: "在 Wireshark 中排查接口莫名卡顿，想一键筛出网络里发生丢包重传的 TCP 包，应该输入哪个过滤器？",
-        options: ["tcp.analysis.retransmission", "http.status == 200", "dns.qry.name"],
-        answer: 0,
-        explain: "tcp.analysis.retransmission 是 Wireshark 排查弱网丢包与接口偶发高延迟的王牌过滤表达式。",
       },
     ],
   },

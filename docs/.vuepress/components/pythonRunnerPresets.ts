@@ -544,6 +544,29 @@ for idx, line in enumerate(raw_sse_stream, start=1):
 print(f"\\n✅ 完整拼接结果：{full_reply}")`,
   },
 
+  "cs-net-binary": {
+    title: "动手试跑 NET-00：零基础 3 分钟看懂 IPv4 与 32 位二进制互转",
+    code: `ip_str = "192.168.1.10"
+parts = [int(p) for p in ip_str.split(".")]
+
+print(f"IP 地址：{ip_str}")
+print("拆成 4 段十进制 -> 每段转成 8 位二进制（0~255）：\\n")
+
+bin_parts = []
+for p in parts:
+    b = format(p, "08b")
+    bin_parts.append(b)
+    print(f"  十进制 {p:>3}  ===>  二进制 {b}")
+
+full_32bit = "".join(bin_parts)
+print(f"\\n拼接起来就是电脑底层真正看到的 32 位地址：")
+print(f"  {'.'.join(bin_parts)}  (共 {len(full_32bit)} 个 0 和 1)")
+
+# 顺便算一下：为什么 100 兆宽带下载只有 12.5 MB/s？
+mbps = 100
+print(f"\\n💡 宽带换算：{mbps} Mbps（小b） ÷ 8 = {mbps / 8:.1f} MB/s（大B）")`,
+  },
+
   "cs-net-cidr": {
     title: "动手试跑 NET-00：Python CIDR 子网计算器（配安全组 / Docker 网段必备）",
     code: `import ipaddress

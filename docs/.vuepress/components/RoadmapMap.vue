@@ -3,10 +3,11 @@
     <div class="rm-head">
       <div>
         <div class="rm-title">🗺️ 全站课程全景地图</div>
-        <div class="rm-sub">按「AI 大模型工程 · 计算机基础 · 通识思维」三大体系清晰归类，点卡片直达对应课程</div>
+        <div class="rm-sub">按「Python 基础 · AI 大模型 · 计算机基础 · 通识思维」四大体系清晰归类，点卡片直达</div>
       </div>
       <div class="rm-filters">
         <button type="button" :class="['rm-fbtn', { active: filter === 'all' }]" @click="filter = 'all'">全部</button>
+        <button type="button" :class="['rm-fbtn', { active: filter === 'python' }]" @click="filter = 'python'">Python 基础</button>
         <button type="button" :class="['rm-fbtn', { active: filter === 'ai' }]" @click="filter = 'ai'">AI 大模型</button>
         <button type="button" :class="['rm-fbtn', { active: filter === 'cs' }]" @click="filter = 'cs'">计算机基础</button>
         <button type="button" :class="['rm-fbtn', { active: filter === 'thinking' }]" @click="filter = 'thinking'">通识思维</button>
@@ -44,7 +45,7 @@
 import { computed, ref } from "vue";
 import { withBase } from "vuepress/client";
 
-type CategoryKey = "ai" | "cs" | "thinking";
+type CategoryKey = "python" | "ai" | "cs" | "thinking";
 
 interface RoadNode {
   code: string;
@@ -67,22 +68,33 @@ const filter = ref<"all" | CategoryKey>("all");
 
 const TIERS: RoadTier[] = [
   {
-    category: "ai",
-    badge: "体系一 · AI 大模型工程",
-    name: "系统教程（01~24 篇）",
-    desc: "从零基础 Python 到大模型 API、混合 RAG、LangGraph 与工程上线",
+    category: "python",
+    badge: "体系一 · Python 基础",
+    name: "Python 零基础语法与工程工具（01~05 篇）",
+    desc: "独立打牢 Python 语言、异步网络、Pandas 与 Git 协作基本功",
     nodes: [
-      { code: "01-05", title: "Python 与开发基石", tip: "环境搭建、语法、函数与异步、类与 HTTP、Pandas/Git", path: "/python-basics/01-setup-and-first-code.html", tag: "必学", tagType: "core" },
-      { code: "06-11", title: "大模型核心能力", tip: "Token 原理、流式输出、Prompt/JSON 校验、多模态与 Ollama", path: "/llm-core/06-llm-principles-and-tokens.html", tag: "必学", tagType: "core" },
-      { code: "12-16", title: "RAG 知识库与查库", tip: "文档解析、向量切块、BM25+Rerank、Text2SQL 与微调选型", path: "/rag-data/12-document-parsing.html", tag: "必学", tagType: "core" },
-      { code: "17-24", title: "Agent、框架与上线", tip: "Function Calling、记忆管理、LangGraph、MCP、安全与部署", path: "/agent-ops/17-function-calling.html", tag: "进阶", tagType: "extra" },
+      { code: "01-02", title: "环境安装、语法与数据结构", tip: "虚拟环境、变量、条件循环、列表字典与在线试跑", path: "/python-basics/01-setup-and-first-code.html", tag: "零基础起点", tagType: "core" },
+      { code: "03-04", title: "函数、异步、面向对象与 HTTP", tip: "读写文件、async/await、类与异常、httpx 与第一个接口", path: "/python-basics/03-functions-files-and-web.html", tag: "核心语法", tagType: "core" },
+      { code: "05", title: "Pandas 表格处理与 Git 协作", tip: "清洗 Excel/CSV 数据表，掌握团队 Git 提交与分支协作", path: "/python-basics/05-pandas-and-git.html", tag: "工程必备", tagType: "extra" },
+      { code: "急救包", title: "新手常见报错急救与镜像源", tip: "pip 安装慢、依赖冲突、环境变量等高频报错速查", path: "/python-basics/troubleshooting-guide.html", tag: "速查工具", tagType: "extra" },
     ],
   },
   {
     category: "ai",
-    badge: "体系一 · 动手实验与终章",
+    badge: "体系二 · AI 大模型工程",
+    name: "大模型核心 → RAG → Agent 系统教程（06~24 篇）",
+    desc: "聚焦大模型应用开发：API、结构化输出、知识库检索与智能体编排",
+    nodes: [
+      { code: "06-11", title: "大模型核心能力", tip: "Token 原理、流式输出、Prompt/JSON 校验、多模态与 Ollama", path: "/llm-core/06-llm-principles-and-tokens.html", tag: "AI 必学", tagType: "core" },
+      { code: "12-16", title: "RAG 知识库与查库", tip: "文档解析、向量切块、BM25+Rerank、Text2SQL 与微调选型", path: "/rag-data/12-document-parsing.html", tag: "AI 必学", tagType: "core" },
+      { code: "17-24", title: "Agent、框架与上线", tip: "Function Calling、记忆管理、LangGraph、MCP、安全与部署", path: "/agent-ops/17-function-calling.html", tag: "工程进阶", tagType: "extra" },
+    ],
+  },
+  {
+    category: "ai",
+    badge: "体系二 · AI 实验与全栈实战",
     name: "场景实验室（12 关）+ 企业级智能客服实战",
-    desc: "边拆边跑实时看轨迹，最终合体成可运维的双端全栈系统",
+    desc: "边拆边跑实时看轨迹，最终合体成可运维的双端 AI 客服系统",
     nodes: [
       { code: "LAB 1-12", title: "12 关 Agent 场景实验室", tip: "零 Key 跑通对话→RAG→ReAct→Harness 实时轨迹与源码", path: "/agent-lab/01-chat-mvp.html", tag: "互动实验", tagType: "core" },
       { code: "专题+排坑", title: "ReAct / Harness 与 8 大排坑", tip: "彻底解决模型幻觉、JSON 格式错乱、工具死循环与失忆", path: "/agent-lab/llm-pitfalls-solutions.html", tag: "高频必看", tagType: "core" },
@@ -92,7 +104,7 @@ const TIERS: RoadTier[] = [
   },
   {
     category: "cs",
-    badge: "体系二 · 计算机基础",
+    badge: "体系三 · 计算机基础",
     name: "工程师底层内功双必修",
     desc: "工程与面试双修，配交互步进动画、Python 在线实测与抓包排障",
     nodes: [
@@ -102,7 +114,7 @@ const TIERS: RoadTier[] = [
   },
   {
     category: "thinking",
-    badge: "体系三 · 通识与思维",
+    badge: "体系四 · 通识与思维",
     name: "经典名著大白话重译精讲",
     desc: "告别拗口翻译腔，用中国生活/职场案例与互动自测吃透底层思维",
     nodes: [
@@ -176,6 +188,7 @@ function resolveLink(path: string): string {
   padding: 3px 9px;
   border-radius: 999px;
 }
+.rm-tier-badge.cat-python { color: #b45309; background: #fef3c7; }
 .rm-tier-badge.cat-ai { color: #1d4ed8; background: #eff6ff; }
 .rm-tier-badge.cat-cs { color: #047857; background: #ecfdf5; }
 .rm-tier-badge.cat-thinking { color: #7c3aed; background: #f5f3ff; }

@@ -1,9 +1,12 @@
+import { DS_PYTHON_PRESETS } from "./dsRunnerPresets";
+
 export interface PythonPreset {
   title: string;
   code: string;
 }
 
 export const PYTHON_PRESETS: Record<string, PythonPreset> = {
+  ...DS_PYTHON_PRESETS,
   "ch01-cost": {
     title: "动手试跑 01：变量、f-string 与 AI 费用估算器",
     code: `bot_name = "小智客服"
@@ -539,5 +542,37 @@ for idx, line in enumerate(raw_sse_stream, start=1):
     print(f"  [帧 {idx}] 吐出增量片段：{delta_text!r}  ->  当前屏幕文字：{full_reply}")
 
 print(f"\\n✅ 完整拼接结果：{full_reply}")`,
+  },
+
+  "cs-net-cidr": {
+    title: "动手试跑 NET-00：Python CIDR 子网计算器（配安全组 / Docker 网段必备）",
+    code: `import ipaddress
+
+cidrs = [
+    "192.168.1.0/24",
+    "10.0.0.0/16",
+    "192.168.1.10/32",
+]
+
+print("🌐 常见 CIDR 网段一键解析：\\n")
+for c in cidrs:
+    net = ipaddress.ip_network(c, strict=False)
+    hosts = list(net.hosts()) if net.num_addresses <= 512 else None
+    print(f"网段：{c}")
+    print(f"  子网掩码：{net.netmask}")
+    print(f"  总地址数：{net.num_addresses}")
+    if hosts:
+        print(f"  可用 IP 范围：{hosts[0]} ~ {hosts[-1]}（共 {len(hosts)} 台设备）")
+    elif net.prefixlen == 32:
+        print(f"  精确单机 IP：{net.network_address}（常用于安全组白名单）")
+    else:
+        print(f"  可用主机数：{net.num_addresses - 2} 台（范围 {net.network_address + 1} ~ {net.broadcast_address - 1}）")
+    print()
+
+# 判断两台机器是否在同一局域网（同一网段）
+lan = ipaddress.ip_network("192.168.1.0/24")
+for ip_str in ["192.168.1.88", "192.168.2.88"]:
+    inside = ipaddress.ip_address(ip_str) in lan
+    print(f"检查 {ip_str} 是否在 {lan} 内 -> {'✅ 是，可直接通过交换机互通' if inside else '❌ 否，必须经过路由器转发'}")`,
   },
 };

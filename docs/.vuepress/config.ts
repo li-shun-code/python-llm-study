@@ -8,9 +8,9 @@ export default defineUserConfig({
   base: "/python-llm-study/",
 
   lang: "zh-CN",
-  title: "零基础学 Python 大模型应用开发",
+  title: "AI 与计算机核心课程",
   description:
-    "专为零基础新手打造的 Python 大模型应用开发实战教程：大白话原理解析、12 关 Agent 场景实验室、浏览器在线运行 Python 与完整智能客服系统",
+    "体系化实战学习站：AI 大模型工程与 12 关 Agent 实验室、图解数据结构与算法、计算机网络与《逻辑学导论》大白话精讲",
 
   head: [
     [

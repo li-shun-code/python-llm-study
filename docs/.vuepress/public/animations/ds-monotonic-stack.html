@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>步进图解：单调栈（每日温度）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #fff; color: #0f172a; padding: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .step-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 4px 10px; border-radius: 999px; }
+  .grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; }
+  @media (max-width: 620px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; }
+  .card-title { font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 10px; }
+  .cells { display: flex; gap: 6px; flex-wrap: wrap; }
+  .cell { flex: 1; min-width: 56px; border: 2px solid #cbd5e1; border-radius: 8px; background: #fff; padding: 6px 4px; text-align: center; transition: all 0.25s; }
+  .cell.cur { border-color: #2563eb; background: #eff6ff; transform: translateY(-2px); }
+  .cell.popped { border-color: #10b981; background: #ecfdf5; }
+  .c-idx { font-size: 10.5px; color: #64748b; }
+  .c-val { font-size: 15px; font-weight: 700; color: #0f172a; margin: 2px 0; }
+  .c-ans { font-size: 11px; font-weight: 700; color: #059669; background: #d1fae5; border-radius: 4px; padding: 1px 4px; display: inline-block; }
+  .c-ans.zero { color: #94a3b8; background: #f1f5f9; }
+  .stack-box { display: flex; flex-direction: column-reverse; gap: 6px; min-height: 118px; border: 2px dashed #cbd5e1; border-radius: 10px; padding: 8px; background: #fff; }
+  .s-item { padding: 6px 10px; border-radius: 7px; background: #eff6ff; border: 1px solid #93c5fd; color: #1e40af; font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; }
+  .s-empty { color: #94a3b8; font-size: 12px; text-align: center; margin: auto; }
+  .explain { background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 9px 12px; font-size: 12.5px; color: #1e3a8a; line-height: 1.55; }
+  .code { background: #0f172a; color: #cbd5e1; border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.65; overflow-x: auto; }
+  .cline { padding: 1px 6px; border-radius: 4px; white-space: pre; }
+  .cline.hl { background: rgba(37, 99, 235, 0.35); color: #fff; border-left: 3px solid #60a5fa; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="btns">
+      <button class="btn" id="prevBtn">← 上一步</button>
+      <button class="btn primary" id="nextBtn">下一步 →</button>
+      <button class="btn" id="playBtn">▶ 自动播放</button>
+      <button class="btn" id="resetBtn">↻ 重置</button>
+    </div>
+    <span class="step-tag" id="stepTag">步骤 1 / 1</span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="card-title">每日温度数组 temps（下方绿色标签 = 等待天数 ans）</div>
+      <div class="cells" id="cells"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">单调递减栈（存还没等到升温的下标）</div>
+      <div class="stack-box" id="stackBox"></div>
+    </div>
+  </div>
+
+  <div class="explain" id="explain"></div>
+  <div class="code" id="codeBox"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil((document.querySelector(".wrap")?.getBoundingClientRect().height || 420) + 32) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap"));
+
+const TEMPS = [73, 74, 75, 71, 69, 76];
+const CODE = [
+  "for i, t in enumerate(temps):",
+  "    while stack and temps[stack[-1]] < t:",
+  "        prev_i = stack.pop()",
+  "        ans[prev_i] = i - prev_i  # 结算等待天数！",
+  "    stack.append(i)               # 当前下标入栈等待",
+];
+
+const STEPS = [];
+(function build() {
+  const stack = [], ans = Array(TEMPS.length).fill(0);
+  STEPS.push({ cur: -1, popped: -1, stack: [...stack], ans: [...ans], hl: 0, msg: "初始化：栈为空，ans 全为 0。规则：遇到比栈顶更高的温度，就把栈顶弹出并立刻结算等待天数！" });
+  for (let i = 0; i < TEMPS.length; i++) {
+    const t = TEMPS[i];
+    while (stack.length && TEMPS[stack[stack.length - 1]] < t) {
+      const p = stack.pop();
+      ans[p] = i - p;
+      STEPS.push({
+        cur: i, popped: p, stack: [...stack], ans: [...ans], hl: 3,
+        msg: `第 ${i} 天（${t}°）> 栈顶第 ${p} 天（${TEMPS[p]}°）！弹出下标 ${p}，结算 ans[${p}] = ${i} - ${p} = ${i - p} 天。`
+      });
+    }
+    stack.push(i);
+    STEPS.push({
+      cur: i, popped: -1, stack: [...stack], ans: [...ans], hl: 4,
+      msg: `第 ${i} 天（${t}°）入栈等待后续更暖和的一天。当前栈内温度保持单调递减！`
+    });
+  }
+  STEPS.push({ cur: -1, popped: -1, stack: [...stack], ans: [...ans], hl: 0, msg: `遍历完成！栈里剩下的下标 ${JSON.stringify(stack)} 后面再没更暖和的天，保持 ans=0。全程每个元素最多入栈出栈 1 次，严格 O(n)！` });
+})();
+
+let idx = 0, timer = null;
+function render() {
+  const s = STEPS[idx];
+  document.getElementById("cells").innerHTML = TEMPS.map((t, i) => `
+    <div class="cell ${i === s.cur ? "cur" : i === s.popped ? "popped" : ""}">
+      <div class="c-idx">i=${i}</div>
+      <div class="c-val">${t}°</div>
+      <div class="c-ans ${s.ans[i] === 0 ? "zero" : ""}">ans=${s.ans[i]}</div>
+    </div>
+  `).join("");
+
+  document.getElementById("stackBox").innerHTML = s.stack.length
+    ? s.stack.map((si, pos) => `<div class="s-item"><span>下标 ${si}（${TEMPS[si]}°）</span><span>${pos === s.stack.length - 1 ? "← 栈顶" : ""}</span></div>`).join("")
+    : `<div class="s-empty">栈为空</div>`;
+
+  document.getElementById("explain").textContent = s.msg;
+  document.getElementById("stepTag").textContent = `步骤 ${idx + 1} / ${STEPS.length}`;
+  document.getElementById("prevBtn").disabled = idx === 0;
+  document.getElementById("nextBtn").disabled = idx === STEPS.length - 1;
+  document.getElementById("codeBox").innerHTML = CODE.map((l, i) => `<div class="cline ${i === s.hl ? "hl" : ""}">${l}</div>`).join("");
+  notifyHeight();
+}
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ 自动播放"; } }
+document.getElementById("prevBtn").onclick = () => { stopPlay(); if (idx > 0) idx--; render(); };
+document.getElementById("nextBtn").onclick = () => { stopPlay(); if (idx < STEPS.length - 1) idx++; render(); };
+document.getElementById("resetBtn").onclick = () => { stopPlay(); idx = 0; render(); };
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { stopPlay(); return; }
+  if (idx === STEPS.length - 1) idx = 0;
+  document.getElementById("playBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => { if (idx < STEPS.length - 1) { idx++; render(); } else stopPlay(); }, 1300);
+};
+render();
+</script>
+</body>
+</html>

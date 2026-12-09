@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>步进图解：三指针迭代反转链表</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #fff; color: #0f172a; padding: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .step-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 4px 10px; border-radius: 999px; }
+  .stage { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px 12px 16px; overflow-x: auto; }
+  .nodes { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 520px; padding-top: 28px; padding-bottom: 10px; }
+  .node-col { display: flex; flex-direction: column; align-items: center; position: relative; min-width: 68px; }
+  .ptrs { position: absolute; top: -28px; display: flex; gap: 4px; }
+  .ptr { font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px; color: #fff; white-space: nowrap; }
+  .ptr.prev { background: #10b981; }
+  .ptr.cur { background: #2563eb; }
+  .ptr.nxt { background: #f59e0b; }
+  .box { width: 54px; height: 42px; border-radius: 9px; border: 2px solid #cbd5e1; background: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; transition: all 0.25s; }
+  .box.null { border-style: dashed; background: #f1f5f9; color: #94a3b8; font-size: 12px; width: 48px; }
+  .box.done { border-color: #10b981; background: #ecfdf5; color: #065f46; }
+  .box.active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; transform: translateY(-2px); box-shadow: 0 4px 12px rgba(37,99,235,0.16); }
+  .arrow { font-size: 18px; font-weight: 700; color: #64748b; width: 26px; text-align: center; transition: all 0.25s; }
+  .arrow.rev { color: #10b981; }
+  .arrow.broken { color: #cbd5e1; }
+  .explain { background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 9px 12px; font-size: 12.5px; color: #1e3a8a; line-height: 1.55; }
+  .code { background: #0f172a; color: #cbd5e1; border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.65; overflow-x: auto; }
+  .cline { padding: 1px 6px; border-radius: 4px; white-space: pre; }
+  .cline.hl { background: rgba(37, 99, 235, 0.35); color: #fff; border-left: 3px solid #60a5fa; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="btns">
+      <button class="btn" id="prevBtn">← 上一步</button>
+      <button class="btn primary" id="nextBtn">下一步 →</button>
+      <button class="btn" id="playBtn">▶ 自动播放</button>
+      <button class="btn" id="resetBtn">↻ 重置</button>
+    </div>
+    <span class="step-tag" id="stepTag">步骤 1 / 10</span>
+  </div>
+
+  <div class="stage"><div class="nodes" id="nodes"></div></div>
+  <div class="explain" id="explain"></div>
+  <div class="code" id="codeBox"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil((document.querySelector(".wrap")?.getBoundingClientRect().height || 420) + 32) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap"));
+
+const CODE = [
+  "prev, cur = None, head",
+  "while cur:",
+  "    nxt = cur.next   # 1. 先拉住后继，防止断链",
+  "    cur.next = prev  # 2. 调转当前节点指针指向 prev",
+  "    prev = cur       # 3. prev 前进一步",
+  "    cur = nxt        # 4. cur 前进一步",
+  "return prev          # 返回新的头节点",
+];
+
+// nodes indices: 0=None(left), 1=10, 2=20, 3=30, 4=None(right)
+// edges between i and i+1: "R" (->), "L" (<-), "X" (none/broken)
+const STEPS = [
+  { prev: 0, cur: 1, nxt: -1, edges: ["X", "R", "R", "R"], done: [], hl: 0, msg: "初始化：prev 指向左边的 None，cur 指向原头节点 10。准备开始逐个调转箭头！" },
+  { prev: 0, cur: 1, nxt: 2, edges: ["X", "R", "R", "R"], done: [], hl: 2, msg: "第 1 轮 · 存后继：用 nxt 牢牢拉住节点 20，防止一会断开 10→20 后链表丢失。" },
+  { prev: 0, cur: 1, nxt: 2, edges: ["L", "X", "R", "R"], done: [1], hl: 3, msg: "第 1 轮 · 改指向：把 10.next 调转指向 prev（None），节点 10 成为新链表的尾巴！" },
+  { prev: 1, cur: 2, nxt: 2, edges: ["L", "X", "R", "R"], done: [1], hl: 4, msg: "第 1 轮 · 齐步走：prev 移到 10，cur 移到 20，准备处理下一节点。" },
+  { prev: 1, cur: 2, nxt: 3, edges: ["L", "X", "R", "R"], done: [1], hl: 2, msg: "第 2 轮 · 存后继：nxt 拉住节点 30。" },
+  { prev: 1, cur: 2, nxt: 3, edges: ["L", "L", "X", "R"], done: [1, 2], hl: 3, msg: "第 2 轮 · 改指向：把 20.next 调转指向 10，现在 20 → 10 → None 已反转完成！" },
+  { prev: 2, cur: 3, nxt: 3, edges: ["L", "L", "X", "R"], done: [1, 2], hl: 4, msg: "第 2 轮 · 齐步走：prev 移到 20，cur 移到 30。" },
+  { prev: 2, cur: 3, nxt: 4, edges: ["L", "L", "X", "R"], done: [1, 2], hl: 2, msg: "第 3 轮 · 存后继：nxt 拉住末尾的 None。" },
+  { prev: 2, cur: 3, nxt: 4, edges: ["L", "L", "L", "X"], done: [1, 2, 3], hl: 3, msg: "第 3 轮 · 改指向：把 30.next 调转指向 20，全部 3 个节点箭头都已成功掉头！" },
+  { prev: 3, cur: 4, nxt: 4, edges: ["L", "L", "L", "X"], done: [1, 2, 3], hl: 6, msg: "结束：cur 走到 None 退出循环，返回 prev（节点 30）作为反转后的新头节点！时间 O(n)，空间 O(1)。" },
+];
+
+const LABELS = ["None", "10", "20", "30", "None"];
+let idx = 0, timer = null;
+
+function render() {
+  const s = STEPS[idx];
+  const el = document.getElementById("nodes");
+  el.innerHTML = "";
+  LABELS.forEach((lbl, i) => {
+    const col = document.createElement("div");
+    col.className = "node-col";
+    const ptrs = document.createElement("div");
+    ptrs.className = "ptrs";
+    if (s.prev === i) ptrs.innerHTML += `<span class="ptr prev">prev</span>`;
+    if (s.cur === i) ptrs.innerHTML += `<span class="ptr cur">cur</span>`;
+    if (s.nxt === i) ptrs.innerHTML += `<span class="ptr nxt">nxt</span>`;
+    col.appendChild(ptrs);
+
+    const box = document.createElement("div");
+    let cls = "box";
+    if (lbl === "None") cls += " null";
+    else if (s.cur === i) cls += " active";
+    else if (s.done.includes(i)) cls += " done";
+    box.className = cls;
+    box.textContent = lbl;
+    col.appendChild(box);
+    el.appendChild(col);
+
+    if (i < s.edges.length) {
+      const ar = document.createElement("div");
+      const e = s.edges[i];
+      ar.className = "arrow" + (e === "L" ? " rev" : e === "X" ? " broken" : "");
+      ar.textContent = e === "R" ? "→" : e === "L" ? "←" : "·";
+      el.appendChild(ar);
+    }
+  });
+
+  document.getElementById("explain").textContent = s.msg;
+  document.getElementById("stepTag").textContent = `步骤 ${idx + 1} / ${STEPS.length}`;
+  document.getElementById("prevBtn").disabled = idx === 0;
+  document.getElementById("nextBtn").disabled = idx === STEPS.length - 1;
+
+  document.getElementById("codeBox").innerHTML = CODE.map((line, i) =>
+    `<div class="cline ${i === s.hl ? "hl" : ""}">${line}</div>`
+  ).join("");
+  notifyHeight();
+}
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ 自动播放"; } }
+document.getElementById("prevBtn").onclick = () => { stopPlay(); if (idx > 0) idx--; render(); };
+document.getElementById("nextBtn").onclick = () => { stopPlay(); if (idx < STEPS.length - 1) idx++; render(); };
+document.getElementById("resetBtn").onclick = () => { stopPlay(); idx = 0; render(); };
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { stopPlay(); return; }
+  if (idx === STEPS.length - 1) idx = 0;
+  document.getElementById("playBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => {
+    if (idx < STEPS.length - 1) { idx++; render(); }
+    else stopPlay();
+  }, 1300);
+};
+render();
+</script>
+</body>
+</html>

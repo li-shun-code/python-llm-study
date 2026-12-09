@@ -11,3 +11,8 @@ venv/
 *.db
 *.sqlite3
 chroma_db/
+
+# 本地参考电子书（版权内容，不入库）
+*.epub
+*.mobi
+*.azw3

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>步进图解：0-1 背包二维 DP 填表推导</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #fff; color: #0f172a; padding: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .step-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 4px 10px; border-radius: 999px; }
+  .table-wrap { overflow-x: auto; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; }
+  table { width: 100%; border-collapse: collapse; min-width: 440px; background: #fff; border-radius: 8px; overflow: hidden; }
+  th, td { border: 1px solid #e2e8f0; padding: 8px 10px; text-align: center; font-size: 13px; }
+  th { background: #f1f5f9; color: #334155; font-weight: 700; }
+  td.cur { background: #dbeafe; color: #1d4ed8; font-weight: 800; box-shadow: inset 0 0 0 2px #2563eb; }
+  td.src-skip { background: #fef3c7; color: #92400e; font-weight: 700; }
+  td.src-take { background: #d1fae5; color: #065f46; font-weight: 700; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; font-size: 11.5px; color: #475569; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+  .explain { background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 9px 12px; font-size: 12.5px; color: #1e3a8a; line-height: 1.55; }
+  .code { background: #0f172a; color: #cbd5e1; border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.65; overflow-x: auto; }
+  .cline { padding: 1px 6px; border-radius: 4px; white-space: pre; }
+  .cline.hl { background: rgba(37, 99, 235, 0.35); color: #fff; border-left: 3px solid #60a5fa; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="btns">
+      <button class="btn" id="prevBtn">← 上一步</button>
+      <button class="btn primary" id="nextBtn">下一步 →</button>
+      <button class="btn" id="playBtn">▶ 自动播放</button>
+      <button class="btn" id="resetBtn">↻ 重置</button>
+    </div>
+    <span class="step-tag" id="stepTag">步骤 1 / 1</span>
+  </div>
+
+  <div class="table-wrap">
+    <div id="tbl"></div>
+    <div class="legend">
+      <span><i class="dot" style="background:#2563eb;"></i>当前计算格 dp[i][j]</span>
+      <span><i class="dot" style="background:#f59e0b;"></i>不选当前物品（正上方）</span>
+      <span><i class="dot" style="background:#10b981;"></i>选当前物品（左上方 + 价值）</span>
+    </div>
+  </div>
+
+  <div class="explain" id="explain"></div>
+  <div class="code" id="codeBox"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil((document.querySelector(".wrap")?.getBoundingClientRect().height || 440) + 32) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap"));
+
+const ITEMS = [
+  { name: "吉他 (重1, ¥15)", w: 1, v: 15 },
+  { name: "音响 (重4, ¥30)", w: 4, v: 30 },
+  { name: "笔记本 (重3, ¥20)", w: 3, v: 20 },
+];
+const CAP = 4;
+const CODE = [
+  "for i in range(1, n + 1):            # 逐个考虑每件物品",
+  "    for j in range(1, cap + 1):      # 逐个考虑背包容量 1..4",
+  "        if j < weight[i]:            # 装不下，只能继承正上方",
+  "            dp[i][j] = dp[i-1][j]",
+  "        else:                        # 装得下：max(不选, 选它+剩余容量最优)",
+  "            dp[i][j] = max(dp[i-1][j], dp[i-1][j - weight[i]] + value[i])",
+];
+
+const STEPS = [];
+(function build() {
+  const dp = Array.from({ length: ITEMS.length + 1 }, () => Array(CAP + 1).fill(0));
+  const clone = () => dp.map(r => [...r]);
+  STEPS.push({ dp: clone(), cur: null, skip: null, take: null, hl: 0, msg: "《算法图解》经典故事：背包容量 4 磅，有吉他(1磅/¥15)、音响(4磅/¥30)、笔记本(3磅/¥20)。第 0 行/第 0 列初始化为 0，开始逐格填表！" });
+  for (let i = 1; i <= ITEMS.length; i++) {
+    const it = ITEMS[i - 1];
+    for (let j = 1; j <= CAP; j++) {
+      if (j < it.w) {
+        dp[i][j] = dp[i - 1][j];
+        STEPS.push({
+          dp: clone(), cur: [i, j], skip: [i - 1, j], take: null, hl: 3,
+          msg: `考虑【${it.name}】，当前容量 j=${j} < 物品重 ${it.w} 装不下！直接照抄正上方 dp[${i-1}][${j}] = ¥${dp[i][j]}。`
+        });
+      } else {
+        const skipVal = dp[i - 1][j];
+        const takeVal = dp[i - 1][j - it.w] + it.v;
+        dp[i][j] = Math.max(skipVal, takeVal);
+        STEPS.push({
+          dp: clone(), cur: [i, j], skip: [i - 1, j], take: [i - 1, j - it.w], hl: 5,
+          msg: `考虑【${it.name}】，容量 j=${j} 装得下！二选一：不选=正上方(¥${skipVal}) vs 选它=左上方 dp[${i-1}][${j-it.w}](¥${dp[i-1][j-it.w]}) + ¥${it.v} = ¥${takeVal} → 取较大值 ¥${dp[i][j]}！`
+        });
+      }
+    }
+  }
+  STEPS.push({ dp: clone(), cur: [3, 4], skip: null, take: null, hl: 5, msg: "🎉 填表完成！右下角 dp[3][4] = ¥35（选吉他 1磅¥15 + 笔记本 3磅¥20），打败了贪心算法选音响(¥30)的陷阱！" });
+})();
+
+let idx = 0, timer = null;
+function render() {
+  const s = STEPS[idx];
+  const eq = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
+  let html = "<table><thead><tr><th>物品 \\ 容量</th>";
+  for (let j = 0; j <= CAP; j++) html += `<th>容量 ${j}</th>`;
+  html += "</tr></thead><tbody>";
+  for (let i = 0; i <= ITEMS.length; i++) {
+    const rowTitle = i === 0 ? "0 件物品" : ITEMS[i - 1].name;
+    html += `<tr><th>${rowTitle}</th>`;
+    for (let j = 0; j <= CAP; j++) {
+      let cls = "";
+      if (eq(s.cur, [i, j])) cls = "cur";
+      else if (eq(s.skip, [i, j])) cls = "src-skip";
+      else if (eq(s.take, [i, j])) cls = "src-take";
+      html += `<td class="${cls}">¥${s.dp[i][j]}</td>`;
+    }
+    html += "</tr>";
+  }
+  html += "</tbody></table>";
+  document.getElementById("tbl").innerHTML = html;
+  document.getElementById("explain").textContent = s.msg;
+  document.getElementById("stepTag").textContent = `步骤 ${idx + 1} / ${STEPS.length}`;
+  document.getElementById("prevBtn").disabled = idx === 0;
+  document.getElementById("nextBtn").disabled = idx === STEPS.length - 1;
+  document.getElementById("codeBox").innerHTML = CODE.map((l, i) => `<div class="cline ${i === s.hl ? "hl" : ""}">${l}</div>`).join("");
+  notifyHeight();
+}
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ 自动播放"; } }
+document.getElementById("prevBtn").onclick = () => { stopPlay(); if (idx > 0) idx--; render(); };
+document.getElementById("nextBtn").onclick = () => { stopPlay(); if (idx < STEPS.length - 1) idx++; render(); };
+document.getElementById("resetBtn").onclick = () => { stopPlay(); idx = 0; render(); };
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { stopPlay(); return; }
+  if (idx === STEPS.length - 1) idx = 0;
+  document.getElementById("playBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => { if (idx < STEPS.length - 1) { idx++; render(); } else stopPlay(); }, 1200);
+};
+render();
+</script>
+</body>
+</html>

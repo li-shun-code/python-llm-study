@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>步进图解：左闭右开二分查找（lower_bound）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #fff; color: #0f172a; padding: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .btn { padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .step-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 4px 10px; border-radius: 999px; }
+  .stage { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 34px 12px 18px; overflow-x: auto; }
+  .row { display: flex; justify-content: center; gap: 8px; min-width: 500px; }
+  .col { display: flex; flex-direction: column; align-items: center; position: relative; width: 58px; }
+  .tags { position: absolute; top: -26px; display: flex; gap: 3px; }
+  .tag { font-size: 10px; font-weight: 700; padding: 2px 5px; border-radius: 999px; color: #fff; }
+  .tag.l { background: #10b981; }
+  .tag.m { background: #2563eb; }
+  .tag.r { background: #f59e0b; }
+  .box { width: 52px; height: 46px; border-radius: 9px; border: 2px solid #cbd5e1; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: all 0.25s; }
+  .box.out { opacity: 0.3; background: #f1f5f9; }
+  .box.mid { border-color: #2563eb; background: #eff6ff; transform: translateY(-2px); }
+  .box.found { border-color: #10b981; background: #ecfdf5; }
+  .box.ghost { border-style: dashed; background: #f8fafc; color: #94a3b8; }
+  .val { font-size: 15px; font-weight: 700; }
+  .sub { font-size: 10px; color: #64748b; }
+  .explain { background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 9px 12px; font-size: 12.5px; color: #1e3a8a; line-height: 1.55; }
+  .code { background: #0f172a; color: #cbd5e1; border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.65; overflow-x: auto; }
+  .cline { padding: 1px 6px; border-radius: 4px; white-space: pre; }
+  .cline.hl { background: rgba(37, 99, 235, 0.35); color: #fff; border-left: 3px solid #60a5fa; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="btns">
+      <button class="btn" id="prevBtn">← 上一步</button>
+      <button class="btn primary" id="nextBtn">下一步 →</button>
+      <button class="btn" id="playBtn">▶ 自动播放</button>
+      <button class="btn" id="resetBtn">↻ 重置</button>
+    </div>
+    <span class="step-tag" id="stepTag">查找第一个 ≥ 4</span>
+  </div>
+  <div class="stage"><div class="row" id="row"></div></div>
+  <div class="explain" id="explain"></div>
+  <div class="code" id="codeBox"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  window.parent?.postMessage({ type: "anim-resize", height: Math.ceil((document.querySelector(".wrap")?.getBoundingClientRect().height || 400) + 32) }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap"));
+
+const NUMS = [1, 2, 4, 4, 4, 7, 9];
+const TARGET = 4;
+const CODE = [
+  "left, right = 0, len(nums)          # 左闭右开 [left, right)",
+  "while left < right:",
+  "    mid = left + (right - left) // 2",
+  "    if nums[mid] < target:",
+  "        left = mid + 1              # mid 太小，直接排除",
+  "    else:",
+  "        right = mid                 # mid 可能是答案，收缩右边界",
+  "return left                         # 收敛到第一个 >= target 的下标",
+];
+
+const STEPS = [
+  { l: 0, r: 7, m: -1, hl: 0, done: false, msg: "目标：在 [1, 2, 4, 4, 4, 7, 9] 中找「第一个 ≥ 4」的位置。初始化 left=0，right=7（指向末尾越界哨兵位）。" },
+  { l: 0, r: 7, m: 3, hl: 2, done: false, msg: "计算中点 mid = (0 + 7) // 2 = 3，nums[3] = 4。虽然命中了 4，但左边可能还有更早的 4！" },
+  { l: 0, r: 3, m: 3, hl: 6, done: false, msg: "因为 nums[3] >= 4，收缩右边界 right = mid = 3，把搜索区间砍半成 [0, 3)。" },
+  { l: 0, r: 3, m: 1, hl: 2, done: false, msg: "计算中点 mid = (0 + 3) // 2 = 1，nums[1] = 2 < 4。" },
+  { l: 2, r: 3, m: 1, hl: 4, done: false, msg: "nums[1] 太小了，左半边全部不可能！left = mid + 1 = 2，区间缩为 [2, 3)。" },
+  { l: 2, r: 3, m: 2, hl: 2, done: false, msg: "计算中点 mid = (2 + 3) // 2 = 2，nums[2] = 4 >= 4。" },
+  { l: 2, r: 2, m: 2, hl: 6, done: false, msg: "收缩 right = mid = 2。此时 left == right == 2，区间收拢到唯一一点！" },
+  { l: 2, r: 2, m: -1, hl: 7, done: true, msg: "退出循环，返回 left = 2！精准命中第一个 4，全程仅比较 3 次（O(log n)），绝不死循环！" },
+];
+
+let idx = 0, timer = null;
+function render() {
+  const s = STEPS[idx];
+  const items = [...NUMS, "END"];
+  document.getElementById("row").innerHTML = items.map((v, i) => {
+    const isGhost = i === NUMS.length;
+    const out = !s.done && !isGhost && (i < s.l || i >= s.r);
+    let cls = "box";
+    if (isGhost) cls += " ghost";
+    else if (s.done && i === s.l) cls += " found";
+    else if (i === s.m) cls += " mid";
+    else if (out) cls += " out";
+    return `
+      <div class="col">
+        <div class="tags">
+          ${s.l === i ? '<span class="tag l">L</span>' : ""}
+          ${s.m === i ? '<span class="tag m">M</span>' : ""}
+          ${s.r === i ? '<span class="tag r">R</span>' : ""}
+        </div>
+        <div class="${cls}">
+          <span class="val">${v}</span>
+          <span class="sub">[${i}]</span>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  document.getElementById("explain").textContent = s.msg;
+  document.getElementById("stepTag").textContent = `步骤 ${idx + 1} / ${STEPS.length}（目标 ≥ ${TARGET}）`;
+  document.getElementById("prevBtn").disabled = idx === 0;
+  document.getElementById("nextBtn").disabled = idx === STEPS.length - 1;
+  document.getElementById("codeBox").innerHTML = CODE.map((l, i) => `<div class="cline ${i === s.hl ? "hl" : ""}">${l}</div>`).join("");
+  notifyHeight();
+}
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ 自动播放"; } }
+document.getElementById("prevBtn").onclick = () => { stopPlay(); if (idx > 0) idx--; render(); };
+document.getElementById("nextBtn").onclick = () => { stopPlay(); if (idx < STEPS.length - 1) idx++; render(); };
+document.getElementById("resetBtn").onclick = () => { stopPlay(); idx = 0; render(); };
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { stopPlay(); return; }
+  if (idx === STEPS.length - 1) idx = 0;
+  document.getElementById("playBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => { if (idx < STEPS.length - 1) { idx++; render(); } else stopPlay(); }, 1300);
+};
+render();
+</script>
+</body>
+</html>

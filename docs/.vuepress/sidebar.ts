@@ -63,14 +63,6 @@ export default sidebar({
       ],
     },
     {
-      text: "计算机基础必修加餐",
-      collapsible: false,
-      children: [
-        "cs-data-structures.md",
-        "cs-computer-networks.md",
-      ],
-    },
-    {
       text: "新手急救与速查词典",
       collapsible: false,
       children: [
@@ -115,7 +107,7 @@ export default sidebar({
   "/agent-ops/": [
     {
       text: "工具、记忆与主流框架",
-      collapsible: true,
+      collapsible: false,
       children: [
         "17-function-calling.md",
         "18-memory-management.md",
@@ -127,7 +119,7 @@ export default sidebar({
     },
     {
       text: "安全、可观测性与上线",
-      collapsible: true,
+      collapsible: false,
       children: [
         "23-safety-cost-and-trace.md",
         "24-testing-and-deploy.md",
@@ -151,8 +143,8 @@ export default sidebar({
     },
   ],
 
-  // 分区 6：逻辑学导论（第15版）大白话精讲课程
-  "/logic-101/": [
+  // 分区 6：计算机网络实战核心课（独立 8 章完整课程）
+  "/computer-networks/": [
     {
       text: "课程导读与路线图",
       collapsible: false,
@@ -161,13 +153,115 @@ export default sidebar({
       ],
     },
     {
-      text: "第一部分：逻辑与语言（已上线）",
+      text: "一 · 底层寻址与局域网",
+      collapsible: false,
+      children: [
+        "01-network-layers-and-addressing.md",
+        "02-subnet-arp-icmp-and-lan.md",
+      ],
+    },
+    {
+      text: "二 · 传输层与加密",
+      collapsible: false,
+      children: [
+        "03-tcp-udp-and-tls.md",
+        "04-tcp-deep-dive-and-tuning.md",
+      ],
+    },
+    {
+      text: "三 · 应用层与现代 Web",
+      collapsible: false,
+      children: [
+        "05-http-api-and-streaming.md",
+        "06-http-evolution-cache-and-auth.md",
+      ],
+    },
+    {
+      text: "四 · 工程实战与安全抓包",
+      collapsible: false,
+      children: [
+        "07-proxy-cors-and-troubleshooting.md",
+        "08-network-security-and-packet-capture.md",
+      ],
+    },
+  ],
+
+  // 分区 7：逻辑学导论（第15版）完整重译课程
+  "/logic-101/": [
+    {
+      text: "课程导读与逻辑史",
+      collapsible: false,
+      children: [
+        "00-overview.md",
+        "00-history-of-logic.md",
+      ],
+    },
+    {
+      text: "第一部分：逻辑与语言",
       collapsible: false,
       children: [
         "01-basic-concepts.md",
         "02-analyzing-arguments.md",
         "03-language-and-definitions.md",
         "04-fallacies.md",
+      ],
+    },
+    {
+      text: "第二部分 A 篇：三段论逻辑",
+      collapsible: false,
+      children: [
+        "05-categorical-propositions.md",
+        "06-categorical-syllogisms.md",
+        "07-arguments-in-ordinary-language.md",
+      ],
+    },
+  ],
+
+  // 分区 8：数据结构独立课程（工程与面试双修 · Python 实操）
+  "/data-structures/": [
+    {
+      text: "一、导读与基本功",
+      collapsible: false,
+      children: [
+        "00-overview.md",
+        "01-complexity.md",
+      ],
+    },
+    {
+      text: "二、线性结构（最高频）",
+      collapsible: false,
+      children: [
+        "02-array-and-linked-list.md",
+        "03-stack-and-queue.md",
+        "04-hash-table.md",
+        "05-string-matching.md",
+      ],
+    },
+    {
+      text: "三、树、堆与图（中高级分水岭）",
+      collapsible: false,
+      children: [
+        "06-binary-tree.md",
+        "07-balanced-tree-and-bplus.md",
+        "08-heap-and-priority-queue.md",
+        "09-graph.md",
+      ],
+    },
+    {
+      text: "四、查找、排序与工程实战",
+      collapsible: false,
+      children: [
+        "10-search-and-sort.md",
+        "11-engineering-patterns.md",
+      ],
+    },
+    {
+      text: "五、图解核心算法专题",
+      collapsible: false,
+      children: [
+        "12-two-pointers-and-sliding-window.md",
+        "13-backtracking-and-pruning.md",
+        "14-dp-and-greedy.md",
       ],
     },
   ],

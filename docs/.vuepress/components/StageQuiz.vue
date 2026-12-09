@@ -38,17 +38,12 @@
 
 <script setup lang="ts">
 import { computed, reactive } from "vue";
+import { DS_QUIZ_BANK, type QuizQ } from "./dsQuizBank";
 
 const props = defineProps<{ stage: string }>();
 
-interface QuizQ {
-  question: string;
-  options: string[];
-  answer: number;
-  explain: string;
-}
-
 const QUIZ_BANK: Record<string, { title: string; questions: QuizQ[] }> = {
+  ...DS_QUIZ_BANK,
   "1": {
     title: "第一阶段（Python 基石）通关自测",
     questions: [
@@ -287,6 +282,250 @@ const QUIZ_BANK: Record<string, { title: string; questions: QuizQ[] }> = {
         options: ["诉诸无知（把‘没证明假’当成‘是真的’）", "循环论证", "偶性谬误"],
         answer: 0,
         explain: "诉诸无知（Appeal to Ignorance）把举证责任甩给别人，错误地把“缺乏反证”当成“已经证实”。",
+      },
+    ],
+  },
+  "net-1": {
+    title: "计算机网络第 1 章（分层、IP 与端口）通关自测",
+    questions: [
+      {
+        question: "把 FastAPI 后端打包进 Docker 容器运行时，--host 参数应该监听哪个地址才能让宿主机正常访问？",
+        options: ["127.0.0.1（仅本机回环）", "0.0.0.0（全网卡监听）", "192.168.0.1"],
+        answer: 1,
+        explain: "容器内如果只监听 127.0.0.1，只有容器自己内部能连，宿主机做端口映射也连不进去；必须监听 0.0.0.0。",
+      },
+      {
+        question: "在 TCP/IP 四层模型中，IP 地址和端口号（Port）分别位于哪一层？",
+        options: [
+          "IP 在网络层（找哪台电脑），端口在传输层（找电脑里的哪个程序）",
+          "IP 和端口都在应用层",
+          "端口在网络层，IP 在传输层",
+        ],
+        answer: 0,
+        explain: "IP 负责把包裹送到目标写字楼（主机），端口负责在传输层把数据交给具体房间号（进程）。",
+      },
+      {
+        question: "家里 10 台手机电脑连同一个 Wi-Fi，为什么都能共用运营商分配的 1 个公网 IP 上网？",
+        options: ["因为每台设备自己随机换公网 IP", "靠路由器的 NAT（网络地址转换）统一对外转发和回传", "因为 DNS 替它们合并了流量"],
+        answer: 1,
+        explain: "NAT 让局域网内网 IP（如 192.168.x.x）通过路由器共享同一个公网 IP 访问互联网。",
+      },
+    ],
+  },
+  "net-2": {
+    title: "计算机网络第 2 章（子网掩码 CIDR、ARP 与局域网）通关自测",
+    questions: [
+      {
+        question: "配置云服务器安全组时，只想放行你自己办公室的单个 IP（如 203.0.113.5），CIDR 应该写成什么？",
+        options: ["203.0.113.5/32", "203.0.113.5/24", "0.0.0.0/0"],
+        answer: 0,
+        explain: "/32 表示 32 位全部锁死，只匹配这唯一 1 台机器；0.0.0.0/0 则是对全世界公网开放，数据库端口严禁这样配。",
+      },
+      {
+        question: "同一局域网内，你的电脑知道网关的 IP（192.168.1.1），但不知道它的 MAC 地址，会用什么协议查询？",
+        options: ["DNS", "ARP（地址解析协议）", "HTTP"],
+        answer: 1,
+        explain: "ARP 在局域网内发广播“谁的 IP 是 192.168.1.1”，由目标机器单播回复自己的 MAC 地址。",
+      },
+      {
+        question: "执行 traceroute 查看数据包一路经过了哪些路由器，它巧妙利用了 IP 包里的什么机制和协议？",
+        options: [
+          "递增 TTL（每跳减 1，归零触发路由器返回 ICMP 超时报文）",
+          "不断增大 HTTP 请求体大小",
+          "利用 DHCP 重新分配 IP",
+        ],
+        answer: 0,
+        explain: "traceroute 把 TTL 从 1、2、3 逐次递增，每跳路由器把 TTL 减到 0 时都会回发一条 ICMP Time Exceeded，从而暴露沿途每一跳。",
+      },
+    ],
+  },
+  "net-3": {
+    title: "计算机网络第 3 章（TCP、UDP 与 HTTPS）通关自测",
+    questions: [
+      {
+        question: "开发一个“实时语音对话 Agent”和一个“调用大模型 JSON 接口”，传输层分别更适合选什么？",
+        options: [
+          "实时语音优先低延迟的 UDP；大模型 JSON/SSE 接口必选可靠的 TCP",
+          "两个都必须用 UDP",
+          "实时语音用 TCP，JSON 接口用 UDP",
+        ],
+        answer: 0,
+        explain: "语音对延迟极度敏感、偶尔丢一帧无妨，适合 UDP；JSON 和文本少一个字节就会解析报错，必须用 100% 可靠的 TCP。",
+      },
+      {
+        question: "TCP 断开连接为什么需要“四次挥手”，比建立连接的“三次握手”多一次？",
+        options: [
+          "因为 TCP 规定断开必须多发一次确认密码",
+          "因为服务器收到关闭请求时可能还有剩余数据没发完，必须先回 ACK，发完数据后再单独发 FIN",
+          "因为网络在断开时一定会丢一次包",
+        ],
+        answer: 1,
+        explain: "TCP 是全双工通信，服务端收到 FIN 后往往还要把缓冲区里剩余数据发完，因此 ACK 和 FIN 拆成了两步。",
+      },
+      {
+        question: "HTTPS（TLS）在实际传输大量对话数据时，采用的是哪种加密策略？",
+        options: [
+          "全程只用非对称加密",
+          "握手阶段用非对称加密 + CA 证书安全协商出一把临时密钥，后续全程用高速的对称加密传输数据",
+          "只加密网址，不加密请求体 Body",
+        ],
+        answer: 1,
+        explain: "非对称加密安全但慢，对称加密极快；HTTPS 巧妙结合两者优势，兼顾安全性与传输性能。",
+      },
+    ],
+  },
+  "net-4": {
+    title: "计算机网络第 4 章（TCP 进阶与线上排障）通关自测",
+    questions: [
+      {
+        question: "线上用 ss -ant 排查发现服务器堆积了成千上万个 CLOSE_WAIT 连接，最可能的原因是？",
+        options: [
+          "对方已经关闭连接，但自己程序代码漏掉了 close() 导致连接泄漏",
+          "网线被拔掉了",
+          "DNS 服务器崩了",
+        ],
+        answer: 0,
+        explain: "CLOSE_WAIT 是被动关闭方收到 FIN 回完 ACK 后等待应用层调用 close() 的状态，大量堆积 99% 是代码忘记关闭流/连接。",
+      },
+      {
+        question: "HTTP Keep-Alive 和 TCP Keepalive 的核心区别是什么？",
+        options: [
+          "完全是同一个东西",
+          "HTTP Keep-Alive 是应用层复用 TCP 长连接发多个请求；TCP Keepalive 是传输层定时发空包探测对端是否死机",
+          "HTTP Keep-Alive 只用于 UDP",
+        ],
+        answer: 1,
+        explain: "一个是为了少握手、提性能（应用层长连接复用），一个是为了清理死链（传输层心跳保活）。",
+      },
+      {
+        question: "为什么 TCP 会出现“粘包”和“拆包”现象？",
+        options: [
+          "因为 TCP 是面向字节流的自来水管，没有天然的消息边界，需要应用层靠长度头或分隔符自己切分",
+          "因为 TCP 经常丢包",
+          "因为网卡驱动有 Bug",
+        ],
+        answer: 0,
+        explain: "TCP 只保证字节按序到达，不管你发了几次 send()，因此协议设计上常用分隔符（如 \\r\\n\\r\\n）或长度头（Content-Length）划分消息。",
+      },
+    ],
+  },
+  "net-5": {
+    title: "计算机网络第 5 章（HTTP API 与 SSE 流式）通关自测",
+    questions: [
+      {
+        question: "调用大模型 API 时分别收到 401 和 429 状态码，正确的处理方式是？",
+        options: [
+          "401 和 429 都应该立刻无限循环重试",
+          "401（密钥错误）立即停止并核对 API Key，不要重试；429（限流）采用指数退避延迟重试",
+          "429 应该直接卸载 Python",
+        ],
+        answer: 1,
+        explain: "400/401/403/404 属于参数或认证错误，重试毫无意义；429 和 5xx 才是适合指数退避重试的临时故障。",
+      },
+      {
+        question: "大模型网页端“逐字打字机”输出（OpenAI / DeepSeek 标准），底层最常用的协议是？",
+        options: [
+          "SSE（Server-Sent Events，响应头为 text/event-stream 的单向流式推送）",
+          "每隔 10 毫秒发一次短轮询",
+          "FTP 文件传输协议",
+        ],
+        answer: 0,
+        explain: "文本对话只需要服务端单向持续把生成的 token 推给前端，基于普通 HTTP 的 SSE 最轻巧、兼容性最好。",
+      },
+      {
+        question: "在标准大模型 SSE 流式响应中，客户端读到哪一行就知道 AI 已经完整说完、可以关闭流了？",
+        options: ["data: [DONE]", "HTTP/1.1 404", "content: null"],
+        answer: 0,
+        explain: "OpenAI 兼容格式的 SSE 流会逐帧发送 data: {...}，全部生成完毕后以 data: [DONE] 作为结束标记。",
+      },
+    ],
+  },
+  "net-6": {
+    title: "计算机网络第 6 章（HTTP 演进、缓存与鉴权）通关自测",
+    questions: [
+      {
+        question: "HTTP/3（QUIC）为什么放弃 TCP 改用基于 UDP 实现？",
+        options: [
+          "为了彻底消灭 TCP 层“丢一个包全流一起卡住”的队头阻塞，并支持 Wi-Fi 切 5G 无缝不断线",
+          "因为 UDP 永远不会丢包",
+          "因为 TCP 已经不能在手机上运行了",
+        ],
+        answer: 0,
+        explain: "QUIC 在 UDP 之上实现了多流独立的可靠传输，单个流丢包不影响其他流，且合并了 TLS 1.3 握手更快。",
+      },
+      {
+        question: "浏览器带着 If-None-Match（ETag 指纹）去问服务器资源有没有更新，如果文件没变，服务器会返回什么状态码？",
+        options: ["200 OK 并重新传一遍大文件", "304 Not Modified（协商缓存命中，不传正文直接用本地缓存）", "404 Not Found"],
+        answer: 1,
+        explain: "304 Not Modified 是协商缓存命中的标志，告诉浏览器本地缓存依然有效，大幅节省带宽。",
+      },
+      {
+        question: "关于 JWT（JSON Web Token），下面哪句话是正确的？",
+        options: [
+          "JWT 正文默认经过加密，可以放心把用户明文密码塞进去",
+          "JWT 正文只是 Base64 编码（防篡改但不保密），严禁在里面存放密码等敏感机密",
+          "JWT 必须每次查 MySQL 才能校验",
+        ],
+        answer: 1,
+        explain: "JWT 靠签名防止被篡改，但 Payload 任何人都能 Base64 解码看到，绝不能放密码。",
+      },
+    ],
+  },
+  "net-7": {
+    title: "计算机网络第 7 章（CORS、代理与排障）通关自测",
+    questions: [
+      {
+        question: "前端网页（localhost:5173）调后端（localhost:8000）报 CORS 错，但用 Python httpx 调同一个接口却成功，为什么？",
+        options: [
+          "CORS 是浏览器的同源安全拦截机制，Python 不是浏览器所以不受限制；只需在后端配 CORSMiddleware 放行即可",
+          "说明后端代码写错了，Python 能通只是巧合",
+          "因为 5173 端口不能访问互联网",
+        ],
+        answer: 0,
+        explain: "CORS 由浏览器强制执行以保护用户安全，正确解法是在后端响应头中返回允许跨域的 Access-Control-Allow-Origin。",
+      },
+      {
+        question: "在 Nginx 后面代理一个大模型 SSE 流式接口，前端却卡住十几秒后一次性蹦出全文，最可能漏配了什么？",
+        options: [
+          "漏配了 proxy_buffering off;，导致 Nginx 把流式分片攒满缓冲区才一起发出",
+          "漏装了 MySQL 数据库",
+          "电脑内存不够",
+        ],
+        answer: 0,
+        explain: "Nginx 默认开启代理缓冲，会破坏 SSE 的实时逐字推送效果，代理流式接口务必关闭 proxy_buffering。",
+      },
+      {
+        question: "本地启动 FastAPI 时报错 Address already in use（8000 端口被占用），在 macOS / Linux 终端怎么快速查出是谁占的？",
+        options: ["lsof -i :8000", "ping 8000", "nslookup 8000"],
+        answer: 0,
+        explain: "lsof -i :8000 可以立刻列出占用 8000 端口的进程名与 PID，方便决定是否 kill 释放。",
+      },
+    ],
+  },
+  "net-8": {
+    title: "计算机网络第 8 章（网络安全攻防与抓包实战）通关自测",
+    questions: [
+      {
+        question: "给登录 Cookie 加上 HttpOnly 属性，主要是为了防御哪种攻击偷走 Cookie？",
+        options: ["XSS（跨站脚本攻击，防止恶意 JS 读取 document.cookie）", "SYN Flood 攻击", "DNS 劫持"],
+        answer: 0,
+        explain: "HttpOnly 禁止浏览器里的 JavaScript 读取该 Cookie，能大幅降低 XSS 攻击窃取登录凭证的风险。",
+      },
+      {
+        question: "想在 Linux 服务器上抓取 8000 端口的所有流量并保存为 capture.pcap 拖回本地用 Wireshark 分析，应运行哪条命令？",
+        options: [
+          "sudo tcpdump -i any port 8000 -w capture.pcap",
+          "ping -c 4 8000 > capture.pcap",
+          "curl -v 8000 > capture.pcap",
+        ],
+        answer: 0,
+        explain: "tcpdump 的 -i any 表示监听所有网卡，port 8000 过滤端口，-w 保存为标准 .pcap 抓包文件。",
+      },
+      {
+        question: "在 Wireshark 中排查接口莫名卡顿，想一键筛出网络里发生丢包重传的 TCP 包，应该输入哪个过滤器？",
+        options: ["tcp.analysis.retransmission", "http.status == 200", "dns.qry.name"],
+        answer: 0,
+        explain: "tcp.analysis.retransmission 是 Wireshark 排查弱网丢包与接口偶发高延迟的王牌过滤表达式。",
       },
     ],
   },

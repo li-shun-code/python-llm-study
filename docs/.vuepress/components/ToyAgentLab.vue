@@ -268,7 +268,7 @@
           </button>
         </div>
         <div v-if="showHint" class="lab-challenge-hint">💡 {{ currentExtra.challengeHint }}</div>
-        <pre v-if="showSolution" class="lab-solution-pre"><code>{{ currentExtra.challengeSolution }}</code></pre>
+        <pre v-if="showSolution" class="lab-solution-pre"><code v-html="highlightCode(currentExtra.challengeSolution, 'python')"></code></pre>
       </div>
 
       <PythonRunner
@@ -286,7 +286,7 @@
           {{ copied ? "✅ 已复制" : "📋 复制代码" }}
         </button>
       </div>
-      <pre class="lab-code-pre"><code>{{ currentScene.pythonCode }}</code></pre>
+      <pre class="lab-code-pre"><code v-html="highlightCode(currentScene.pythonCode, 'python')"></code></pre>
     </div>
 
     <!-- 底部通关打卡 + 上下关切换 -->
@@ -326,6 +326,7 @@ import {
   migrateCompletedIds,
   resolveSceneId,
 } from "./agentLabEngine";
+import { highlightCode } from "./codeHighlight";
 import PythonRunner from "./PythonRunner.vue";
 
 const props = withDefaults(
@@ -448,9 +449,9 @@ function renderMarkdown(raw: string): string {
   const blocks: string[] = [];
   let text = raw.replace(/\r\n/g, "\n");
 
-  text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, _lang, code) => {
+  text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
     const idx = blocks.length;
-    blocks.push(`<pre class="lab-md-pre"><code>${escapeHtml(code.replace(/\n$/, ""))}</code></pre>`);
+    blocks.push(`<pre class="lab-md-pre"><code>${highlightCode(code.replace(/\n$/, ""), lang)}</code></pre>`);
     return `@@BLOCK_${idx}@@`;
   });
 

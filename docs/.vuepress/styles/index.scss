@@ -127,10 +127,33 @@ body {
     font-weight: 600;
   }
 
-  // 代码块浅灰白底清爽圆角
+  // 代码块清爽圆角 + 确保 Shiki 语法高亮色不被覆盖（GitHub Light 高对比度）
   div[class*="language-"] {
     border-radius: 12px !important;
-    border: 1px solid #eef2f6;
+    border: 1px solid #e2e8f0 !important;
+    background-color: #f6f8fa !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+
+    pre.shiki,
+    pre.vp-code {
+      background-color: transparent !important;
+    }
+
+    pre.shiki span,
+    .vp-code span {
+      color: var(--shiki-light, inherit) !important;
+    }
+  }
+
+  // 正文行内代码清晰高亮胶囊
+  :not(pre) > code {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #dbeafe;
+    padding: 0.14em 0.42em;
+    border-radius: 5px;
+    font-size: 0.88em;
+    font-weight: 500;
   }
 
   // 折叠答案块样式优化
@@ -266,6 +289,27 @@ body {
     padding: 12px 10px !important;
     text-align: left !important;
   }
+}
+
+// 组件内代码块统一语法高亮配色（浅色 GitHub Light / 暗色 One Dark Pro）
+.hl-kw { color: #cf222e; font-weight: 600; }
+.hl-fn { color: #8250df; }
+.hl-bi { color: #0550ae; }
+.hl-str { color: #0a3069; }
+.hl-num { color: #0550ae; }
+.hl-cm { color: #6e7781; font-style: italic; }
+.hl-dec { color: #953800; }
+.hl-key { color: #0550ae; font-weight: 600; }
+
+.theme-dark {
+  .hl-kw { color: #c678dd; }
+  .hl-fn { color: #61afef; }
+  .hl-bi { color: #e5c07b; }
+  .hl-str { color: #98c379; }
+  .hl-num { color: #d19a66; }
+  .hl-cm { color: #7f848e; }
+  .hl-dec { color: #e5c07b; }
+  .hl-key { color: #e06c75; }
 }
 
 // 企业级智能客服 & 场景实验室独立全屏体验页（彻底隐藏文档框架留白，100% × 100dvh 独立 SaaS 体验）

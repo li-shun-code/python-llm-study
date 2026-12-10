@@ -189,6 +189,7 @@ import {
   recommendStudyPath,
   searchTutorialKB,
 } from "./tutorialKbData";
+import { highlightCode } from "./codeHighlight";
 
 interface ToolTraceItem {
   name: string;
@@ -338,15 +339,15 @@ function formatInlineMd(text: string): string {
 
 function renderMarkdown(raw: string): string {
   if (!raw) return "";
-  const escaped = escapeHtml(raw.replace(/\r\n/g, "\n"));
   const codeBlocks: string[] = [];
-
-  const withPlaceholders = escaped.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    const langTag = lang ? `<span class="ai-code-lang">${lang}</span>` : "";
-    const html = `<pre class="ai-code-block">${langTag}<code>${code.replace(/\n$/, "")}</code></pre>`;
+  const extracted = raw.replace(/\r\n/g, "\n").replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const langTag = lang ? `<span class="ai-code-lang">${escapeHtml(lang)}</span>` : "";
+    const highlighted = highlightCode(code.replace(/\n$/, ""), lang);
+    const html = `<pre class="ai-code-block theme-dark">${langTag}<code>${highlighted}</code></pre>`;
     const idx = codeBlocks.push(html) - 1;
     return `\n%%CODEBLOCK_${idx}%%\n`;
   });
+  const withPlaceholders = escapeHtml(extracted);
 
   const lines = withPlaceholders.split("\n");
   const out: string[] = [];

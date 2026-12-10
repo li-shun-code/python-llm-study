@@ -463,37 +463,161 @@
         </div>
 
         <div class="st-right-body">
-          <!-- 右栏 Tab 1：聚焦本关的精简教程 -->
-          <div v-if="rightTab === 'tutorial' && currentTutorial" class="st-doc-flow">
-            <section class="st-doc-block">
-              <h3>核心原理</h3>
-              <p>{{ currentTutorial.principle }}</p>
-            </section>
+          <!-- 右栏 Tab 1：独立完整技术书式教程（精讲 / 八股 / 自测） -->
+          <div v-if="rightTab === 'tutorial' && currentTutorial" class="st-book-pane">
+            <div class="st-book-tabs">
+              <button
+                type="button"
+                :class="['st-btab', { active: tutorialSubTab === 'article' }]"
+                @click="tutorialSubTab = 'article'"
+              >
+                📖 精讲
+              </button>
+              <button
+                type="button"
+                :class="['st-btab', { active: tutorialSubTab === 'qa' }]"
+                @click="tutorialSubTab = 'qa'"
+              >
+                📋 八股 <span class="st-btab-badge">{{ currentTutorial.interviewQAs.length }}</span>
+              </button>
+              <button
+                type="button"
+                :class="['st-btab', { active: tutorialSubTab === 'quiz' }]"
+                @click="tutorialSubTab = 'quiz'"
+              >
+                📝 自测 <span class="st-btab-badge">{{ currentTutorial.quizzes.length }}</span>
+              </button>
+            </div>
 
-            <section class="st-doc-block">
-              <h3>关键代码</h3>
-              <div class="st-hl-list">
-                <div v-for="(hl, idx) in currentTutorial.codeHighlights" :key="idx" class="st-hl-card">
-                  <code>{{ hl.code }}</code>
-                  <p>{{ hl.desc }}</p>
+            <!-- 子页 1：精讲正文 -->
+            <div v-if="tutorialSubTab === 'article'" class="st-doc-flow">
+              <div class="st-book-summary">
+                <div class="st-book-summary-tag">Step {{ currentScene.num }} · 一句话定位</div>
+                <p>{{ currentTutorial.summary }}</p>
+              </div>
+
+              <section class="st-doc-block">
+                <h3>1. 真实痛点：为什么需要这一关</h3>
+                <p>{{ currentTutorial.whyItMatters }}</p>
+              </section>
+
+              <section class="st-doc-block">
+                <h3>2. 底层原理</h3>
+                <p>{{ currentTutorial.principle }}</p>
+              </section>
+
+              <section class="st-doc-block">
+                <h3>3. 执行链路拆解</h3>
+                <ol class="st-flow-list">
+                  <li v-for="(item, idx) in currentTutorial.flowBreakdown" :key="idx">
+                    <strong>{{ item.step }}</strong>
+                    <span>{{ item.detail }}</span>
+                  </li>
+                </ol>
+              </section>
+
+              <section class="st-doc-block">
+                <h3>4. {{ currentTutorial.compareTitle }}</h3>
+                <div class="st-compare-wrap">
+                  <table class="st-compare-table">
+                    <thead>
+                      <tr>
+                        <th v-for="(hd, hi) in currentTutorial.compareHeaders" :key="hi">{{ hd }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, ri) in currentTutorial.compareRows" :key="ri">
+                        <td><strong>{{ row.item }}</strong></td>
+                        <td>{{ row.spec }}</td>
+                        <td>{{ row.scene }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="st-doc-block">
+                <h3>5. 关键代码拆解</h3>
+                <div class="st-hl-list">
+                  <div v-for="(hl, idx) in currentTutorial.codeHighlights" :key="idx" class="st-hl-card">
+                    <pre class="st-hl-code"><code v-html="highlightCode(hl.code, 'python')"></code></pre>
+                    <p>{{ hl.desc }}</p>
+                  </div>
+                </div>
+              </section>
+
+              <section class="st-doc-block">
+                <h3>6. 生产避坑清单</h3>
+                <ul class="st-doc-ul">
+                  <li v-for="(pit, idx) in currentTutorial.pitfalls" :key="idx">{{ pit }}</li>
+                </ul>
+              </section>
+            </div>
+
+            <!-- 子页 2：面试高频八股 -->
+            <div v-else-if="tutorialSubTab === 'qa'" class="st-qa-list">
+              <div
+                v-for="(qa, idx) in currentTutorial.interviewQAs"
+                :key="idx"
+                :class="['st-qa-card', { open: openQaIdx === idx }]"
+              >
+                <button
+                  type="button"
+                  class="st-qa-head"
+                  @click="openQaIdx = openQaIdx === idx ? null : idx"
+                >
+                  <span class="st-qa-num">Q{{ idx + 1 }}</span>
+                  <span class="st-qa-q">{{ qa.q }}</span>
+                  <span class="st-qa-arrow">{{ openQaIdx === idx ? "▾" : "▸" }}</span>
+                </button>
+                <div v-if="openQaIdx === idx" class="st-qa-body">
+                  <p class="st-qa-a">{{ qa.a }}</p>
+                  <div class="st-qa-tip">💡 <strong>面试官加分点评：</strong>{{ qa.tip }}</div>
                 </div>
               </div>
-            </section>
+            </div>
 
-            <section class="st-doc-block">
-              <h3>注意事项</h3>
-              <ul class="st-doc-ul">
-                <li v-for="(pit, idx) in currentTutorial.pitfalls" :key="idx">{{ pit }}</li>
-              </ul>
-            </section>
+            <!-- 子页 3：随堂自测 -->
+            <div v-else class="st-quiz-pane">
+              <div class="st-quiz-head">
+                <span>已完成 {{ Object.keys(quizAnswers).length }} / {{ currentTutorial.quizzes.length }} 题</span>
+                <button v-if="Object.keys(quizAnswers).length > 0" type="button" class="st-link-btn" @click="resetQuiz">↺ 重做本关自测</button>
+              </div>
 
-            <a
-              :href="resolveLink(currentScene.docPath)"
-              class="st-deep-link"
-              @click.prevent="navigateTo(currentScene.docPath)"
-            >
-              📚 阅读配套系统教程：{{ currentScene.docLabel }} →
-            </a>
+              <div class="st-quiz-list">
+                <div v-for="(qz, qi) in currentTutorial.quizzes" :key="qi" class="st-quiz-card">
+                  <div class="st-quiz-q">
+                    <span class="st-quiz-idx">第 {{ qi + 1 }} 题</span>
+                    {{ qz.q }}
+                  </div>
+                  <div class="st-quiz-opts">
+                    <button
+                      v-for="(opt, oi) in qz.options"
+                      :key="oi"
+                      type="button"
+                      :class="[
+                        'st-quiz-opt',
+                        {
+                          correct: quizAnswers[qi] !== undefined && oi === qz.answer,
+                          wrong: quizAnswers[qi] === oi && oi !== qz.answer,
+                          chosen: quizAnswers[qi] === oi,
+                        },
+                      ]"
+                      @click="selectQuizOption(qi, oi)"
+                    >
+                      <span class="st-opt-letter">{{ String.fromCharCode(65 + oi) }}</span>
+                      <span>{{ opt }}</span>
+                    </button>
+                  </div>
+                  <div
+                    v-if="quizAnswers[qi] !== undefined"
+                    :class="['st-quiz-explain', quizAnswers[qi] === qz.answer ? 'ok' : 'err']"
+                  >
+                    <strong>{{ quizAnswers[qi] === qz.answer ? "✅ 回答正确" : "❌ 选错了" }}：</strong>{{ qz.explain }}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- 右栏 Tab 2：核心 Python MVP 源码 -->
@@ -504,7 +628,7 @@
                 {{ copied ? "✅ 已复制" : "📋 复制" }}
               </button>
             </div>
-            <pre class="st-code-box"><code>{{ currentScene.pythonCode }}</code></pre>
+            <pre class="st-code-box"><code v-html="highlightCode(currentScene.pythonCode, 'python')"></code></pre>
             <p class="st-code-note">
               💡 这段代码展示了生产级最小实现骨架，可直接复制到本地 Python 环境运行；想在浏览器里零配置动手练习，请点上方「🧪 改 Bug 挑战」。
             </p>
@@ -524,7 +648,7 @@
                 </button>
               </div>
               <div v-if="showHint" class="st-ch-hint">💡 {{ currentExtra.challengeHint }}</div>
-              <pre v-if="showSolution" class="st-code-box small"><code>{{ currentExtra.challengeSolution }}</code></pre>
+              <pre v-if="showSolution" class="st-code-box small"><code v-html="highlightCode(currentExtra.challengeSolution, 'python')"></code></pre>
             </div>
 
             <PythonRunner
@@ -642,6 +766,7 @@ import {
   resolveSceneId,
 } from "./agentLabEngine";
 import { downloadSiteBackup, importSiteBackupText } from "./siteDataBackup";
+import { highlightCode } from "./codeHighlight";
 import PythonRunner from "./PythonRunner.vue";
 
 interface RunRecord {
@@ -671,6 +796,9 @@ const backupFeedback = ref("");
 const backupFeedbackOk = ref(true);
 const mobilePane = ref<"nav" | "play" | "doc">("play");
 const rightTab = ref<"tutorial" | "code" | "challenge">("tutorial");
+const tutorialSubTab = ref<"article" | "qa" | "quiz">("article");
+const openQaIdx = ref<number | null>(0);
+const quizAnswers = reactive<Record<number, number>>({});
 
 const currentSceneId = ref<string>(AGENT_SCENES[0].id);
 const runMode = ref<"mock" | "real">("mock");
@@ -796,6 +924,14 @@ function selectScene(id: string) {
   }
 }
 
+function selectQuizOption(qIdx: number, optIdx: number) {
+  quizAnswers[qIdx] = optIdx;
+}
+
+function resetQuiz() {
+  Object.keys(quizAnswers).forEach((k) => delete quizAnswers[Number(k)]);
+}
+
 watch(
   currentSceneId,
   () => {
@@ -808,6 +944,9 @@ watch(
     showHint.value = false;
     showSolution.value = false;
     showMobilePanel.value = false;
+    tutorialSubTab.value = "article";
+    openQaIdx.value = 0;
+    resetQuiz();
     clearSessionState();
     resetKnobs();
   },
@@ -881,9 +1020,9 @@ function renderMarkdown(raw: string): string {
   if (!raw) return "";
   const blocks: string[] = [];
   let text = raw.replace(/\r\n/g, "\n");
-  text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, _lang, code) => {
+  text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
     const idx = blocks.length;
-    blocks.push(`<pre class="st-md-pre"><code>${escapeHtml(code.replace(/\n$/, ""))}</code></pre>`);
+    blocks.push(`<pre class="st-md-pre"><code>${highlightCode(code.replace(/\n$/, ""), lang)}</code></pre>`);
     return `@@BLOCK_${idx}@@`;
   });
   const inlineCodes: string[] = [];
@@ -1893,7 +2032,7 @@ onBeforeUnmount(() => {
 
 /* 右栏教程 */
 .st-right {
-  width: 380px;
+  width: 420px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -1927,59 +2066,307 @@ onBeforeUnmount(() => {
 .st-right-body {
   flex: 1;
   overflow-y: auto;
-  padding: 16px 16px 24px;
+  padding: 14px 16px 26px;
 }
-.st-doc-flow { display: flex; flex-direction: column; gap: 18px; }
+
+/* 技术书式 3 书签子导航 */
+.st-book-pane { display: flex; flex-direction: column; gap: 14px; }
+.st-book-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+.st-btab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 6px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.st-btab:hover { color: var(--text-main); }
+.st-btab.active {
+  background: var(--bg-panel);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+.st-btab-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.st-book-summary {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+}
+.st-book-summary-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.st-book-summary p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-main);
+  font-weight: 500;
+}
+
+.st-doc-flow { display: flex; flex-direction: column; gap: 16px; }
 .st-doc-block h3 {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .st-doc-block p {
   margin: 0;
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.72;
   color: var(--text-sub);
 }
+.st-flow-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.8px;
+  line-height: 1.62;
+  color: var(--text-sub);
+}
+.st-flow-list li strong {
+  display: block;
+  color: var(--text-main);
+  font-size: 13px;
+  margin-bottom: 1px;
+}
+.st-compare-wrap {
+  overflow-x: auto;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+}
+.st-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.st-compare-table th,
+.st-compare-table td {
+  padding: 7px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  color: var(--text-sub);
+}
+.st-compare-table th {
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.st-compare-table tr:last-child td { border-bottom: none; }
+.st-compare-table td strong { color: var(--text-main); }
+
 .st-doc-ul {
   margin: 0;
   padding-left: 18px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 13px;
+  font-size: 12.8px;
   line-height: 1.65;
   color: var(--text-sub);
 }
-.st-hl-list { display: flex; flex-direction: column; gap: 8px; }
+.st-hl-list { display: flex; flex-direction: column; gap: 9px; }
 .st-hl-card {
   padding: 9px 11px;
   border-radius: 9px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
 }
-.st-hl-card code {
-  display: inline-block;
-  font-family: ui-monospace, monospace;
+.st-hl-code {
+  margin: 0 0 6px !important;
+  padding: 7px 9px !important;
+  border-radius: 7px !important;
+  background: var(--code-bg) !important;
+  border: 1px solid var(--border) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
-  font-weight: 700;
-  color: var(--accent);
-  margin-bottom: 4px;
+  line-height: 1.5;
+  overflow-x: auto;
+  color: var(--code-text) !important;
 }
-.st-hl-card p { font-size: 12.5px; line-height: 1.55; color: var(--text-sub); }
-.st-deep-link {
-  display: block;
-  text-align: center;
-  padding: 10px 12px;
+.st-hl-code code { background: transparent !important; color: inherit !important; padding: 0 !important; }
+.st-hl-card p { font-size: 12.5px; line-height: 1.58; color: var(--text-sub); }
+
+/* 面试八股手风琴 */
+.st-qa-list { display: flex; flex-direction: column; gap: 10px; }
+.st-qa-card {
   border-radius: 10px;
-  border: 1px solid var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent) !important;
-  font-size: 12.5px;
-  font-weight: 600;
-  text-decoration: none !important;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  overflow: hidden;
 }
+.st-qa-card.open { border-color: var(--accent-border); background: var(--bg-panel); }
+.st-qa-head {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.st-qa-num {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: ui-monospace, monospace;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  margin-top: 2px;
+}
+.st-qa-q { flex: 1; }
+.st-qa-arrow { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+.st-qa-body {
+  padding: 0 12px 12px;
+  border-top: 1px solid var(--border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.st-qa-a {
+  margin: 10px 0 0;
+  font-size: 12.8px;
+  line-height: 1.7;
+  color: var(--text-sub);
+}
+.st-qa-tip {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-border);
+  color: var(--ok-text);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* 随堂交互自测 */
+.st-quiz-pane { display: flex; flex-direction: column; gap: 10px; }
+.st-quiz-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.st-quiz-list { display: flex; flex-direction: column; gap: 12px; }
+.st-quiz-card {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.st-quiz-q {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--text-main);
+}
+.st-quiz-idx {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  margin-right: 5px;
+}
+.st-quiz-opts { display: flex; flex-direction: column; gap: 6px; }
+.st-quiz-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-sub);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.st-quiz-opt:hover { border-color: var(--accent); }
+.st-quiz-opt.correct {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
+  font-weight: 600;
+}
+.st-quiz-opt.wrong {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+}
+.st-opt-letter {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.st-quiz-explain {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12.2px;
+  line-height: 1.6;
+}
+.st-quiz-explain.ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid var(--ok-border); }
+.st-quiz-explain.err { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
 
 .st-code-pane, .st-challenge-pane { display: flex; flex-direction: column; gap: 10px; }
 .st-code-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; color: var(--text-muted); }

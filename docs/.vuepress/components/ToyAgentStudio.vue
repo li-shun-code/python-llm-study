@@ -7,7 +7,7 @@
         <div class="st-brand">
           <span class="st-logo">🧪</span>
           <strong>ToyAgent 场景实验室</strong>
-          <span class="st-step-pill">Step {{ currentScene.num }} / 12</span>
+          <span class="st-step-pill">Step {{ currentScene.num }} / {{ totalScenes }}</span>
         </div>
       </div>
 
@@ -71,15 +71,15 @@
 
     <!-- 主体三栏工作台：左侧目录 / 中间交互演练台 / 右侧教程与代码 -->
     <div class="st-workspace">
-      <!-- 左栏：12 关渐进式目录 -->
+      <!-- 左栏：20 关渐进式目录 -->
       <aside v-show="showLeft || mobilePane === 'nav'" :class="['st-left', { 'mobile-show': mobilePane === 'nav' }]">
         <div class="st-progress-card">
           <div class="st-progress-top">
             <span>学习进度</span>
-            <strong>{{ completedIds.length }} / 12</strong>
+            <strong>{{ completedIds.length }} / {{ totalScenes }}</strong>
           </div>
           <div class="st-progress-track">
-            <div class="st-progress-fill" :style="{ width: `${Math.round((completedIds.length / 12) * 100)}%` }"></div>
+            <div class="st-progress-fill" :style="{ width: `${Math.round((completedIds.length / totalScenes) * 100)}%` }"></div>
           </div>
         </div>
 
@@ -169,6 +169,17 @@
             </div>
 
             <div class="st-control-right">
+              <span v-if="memoryBadgeText" class="st-mem-badge">{{ memoryBadgeText }}</span>
+              <button
+                v-if="isStatefulScene"
+                type="button"
+                class="st-mini-btn"
+                :disabled="isRunning"
+                title="清空当前记忆或用户画像重新开始实验"
+                @click="resetSessionMemory"
+              >
+                🔄 重置记忆
+              </button>
               <button
                 v-if="currentExtra.knobs.length"
                 type="button"
@@ -429,6 +440,16 @@
               <p>{{ currentTutorial.painPoint }}</p>
             </section>
 
+            <section v-if="currentTutorial.principle" class="st-doc-block">
+              <h3>🧠 底层原理大白话</h3>
+              <p>{{ currentTutorial.principle }}</p>
+            </section>
+
+            <section v-if="currentTutorial.evolution" class="st-doc-block">
+              <h3>📈 相比上一关的演进</h3>
+              <p>{{ currentTutorial.evolution }}</p>
+            </section>
+
             <section class="st-doc-block">
               <h3>🧪 推荐动手实验</h3>
               <ol class="st-doc-ol">
@@ -596,6 +617,13 @@ import { withBase } from "vuepress/client";
 import { AGENT_SCENES, type AgentScene, type LabTraceStep } from "./agentLabData";
 import { AGENT_LAB_EXTRAS, type SceneLabExtra } from "./agentLabExtras";
 import { AGENT_LAB_TUTORIALS, type StepTutorial } from "./agentLabTutorials";
+import {
+  buildDynamicMock,
+  createEmptySessionState,
+  executeRealBrowserFetch,
+  migrateCompletedIds,
+  resolveSceneId,
+} from "./agentLabEngine";
 import { downloadSiteBackup, importSiteBackupText } from "./siteDataBackup";
 import PythonRunner from "./PythonRunner.vue";
 
@@ -612,6 +640,7 @@ interface RunRecord {
 const LAB_DONE_KEY = "py_llm_study_lab_done_v1";
 const STUDIO_CFG_KEY = "py_llm_study_toy_lab_cfg_v1";
 const STUDIO_THEME_KEY = "py_llm_study_toy_theme_v1";
+const totalScenes = AGENT_SCENES.length;
 
 const isDark = ref(false);
 const showLeft = ref(true);
@@ -641,6 +670,7 @@ const completedIds = ref<string[]>([]);
 const runRecords = ref<RunRecord[]>([]);
 const feedEl = ref<HTMLElement | null>(null);
 const knobValues = reactive<Record<string, any>>({});
+const sessionState = reactive(createEmptySessionState());
 
 const modelCfg = reactive({
   baseUrl: "https://api.deepseek.com/v1",
@@ -668,6 +698,18 @@ const currentTutorial = computed<StepTutorial | undefined>(() => AGENT_LAB_TUTOR
 const nextScene = computed(() =>
   currentIndex.value < AGENT_SCENES.length - 1 ? AGENT_SCENES[currentIndex.value + 1] : null
 );
+const isStatefulScene = computed(
+  () => currentScene.value.id === "04-memory-window" || currentScene.value.id === "05-long-term-memory"
+);
+const memoryBadgeText = computed(() => {
+  if (currentScene.value.id === "04-memory-window") {
+    return `🧠 已记 ${Math.floor(sessionState.chatHistory.length / 2)} 轮`;
+  }
+  if (currentScene.value.id === "05-long-term-memory") {
+    return `🧠 画像 ${Object.keys(sessionState.userProfile).length} 项`;
+  }
+  return "";
+});
 
 const groupedScenes = computed(() => {
   const map = new Map<string, AgentScene[]>();
@@ -680,6 +722,19 @@ const groupedScenes = computed(() => {
 
 function resolveLink(path: string): string {
   return withBase(path);
+}
+
+function clearSessionState() {
+  sessionState.chatHistory.splice(0, sessionState.chatHistory.length);
+  Object.keys(sessionState.userProfile).forEach((k) => delete sessionState.userProfile[k]);
+  sessionState.profileHistory.splice(0, sessionState.profileHistory.length);
+}
+
+function resetSessionMemory() {
+  clearSessionState();
+  runRecords.value = [];
+  activeFlowIdx.value = -1;
+  activeStepHint.value = "🔄 已重置本关记忆与画像，可以重新开始多轮实验";
 }
 
 function resetKnobs() {
@@ -702,7 +757,8 @@ function syncFromHash() {
       return;
     }
   }
-  const byId = AGENT_SCENES.find((s) => s.id.toLowerCase() === h);
+  const mapped = resolveSceneId(h);
+  const byId = AGENT_SCENES.find((s) => s.id.toLowerCase() === mapped);
   if (byId) currentSceneId.value = byId.id;
 }
 
@@ -730,6 +786,7 @@ watch(
     lastRunGuard.value = true;
     showHint.value = false;
     showSolution.value = false;
+    clearSessionState();
     resetKnobs();
   },
   { immediate: true }
@@ -861,177 +918,6 @@ function runWithPrompt(p: string) {
   runCurrentScene();
 }
 
-/** 纯前端 JS 动态仿真引擎（零网络、零第三方） */
-function buildDynamicMock(
-  sc: AgentScene,
-  extra: SceneLabExtra | undefined,
-  text: string,
-  enabled: boolean
-): { trace: LabTraceStep[]; answer: string } {
-  if (!enabled && extra) {
-    return {
-      trace: extra.brokenTrace.map((t) => ({ ...t })),
-      answer: extra.brokenAnswer,
-    };
-  }
-
-  let trace = sc.mockTrace.map((t) => ({ ...t }));
-  let answer = sc.mockAnswer;
-
-  if (sc.id === "01-chat-mvp") {
-    const temp = Number(knobValues.temperature ?? 0.3);
-    const maxTok = Number(knobValues.maxTokens ?? 200);
-    trace[1].detail = `POST /v1/chat/completions (model=deepseek-chat, temperature=${temp}, max_tokens=${maxTok})`;
-    if (temp >= 1.0 && extra) {
-      trace.splice(2, 0, {
-        phase: "guard",
-        label: "高温度发散提示",
-        detail: `当前 temperature=${temp} 偏高，回复开始发散跑偏。`,
-        ms: 14,
-      });
-      answer = extra.brokenAnswer;
-    } else if (maxTok <= 40) {
-      trace.push({
-        phase: "guard",
-        label: "触发长度截断 (finish_reason=length)",
-        detail: `max_tokens=${maxTok} 过小，回答在半截被强制截断。`,
-        ms: 10,
-      });
-      answer = answer.slice(0, 32) + `……\n\n⚠️ **触发截断**：\`max_tokens=${maxTok}\` 过小导致半句截断。`;
-    }
-  } else if (sc.id === "02-prompt-layers") {
-    const sys = String(knobValues.systemPrompt || sc.realSystemPrompt);
-    trace[0].detail = `注入 System Prompt：「${sys.slice(0, 44)}${sys.length > 44 ? "..." : ""}」`;
-    if (text.includes("股票") || text.includes("涨停") || text.includes("投资")) {
-      trace[1].detail = "检测到越界关键词「股票/投资」，命中【规则】拒答边界！";
-      answer =
-        "🛡️ **触发边界拒答**：根据 System Prompt 规则，我仅处理职场沟通与文档问题，**不提供股票预测或投资建议**。";
-    }
-  } else if (sc.id === "03-json-guard") {
-    const retries = Number(knobValues.maxRetries ?? 2);
-    if (retries === 0) {
-      trace = [
-        { phase: "action", label: "第 1 次请求", detail: "模型输出夹带寒暄语，校验失败。", ms: 300 },
-        { phase: "guard", label: "maxRetries=0 放弃重试", detail: "无法触发报错回喂自愈，直接抛出异常。", ms: 12 },
-      ];
-      answer = "❌ **校验失败**：你设置了 `maxRetries=0`，未能触发自动修复重试。调回 1~2 次即可看到自愈闭环！";
-    } else {
-      const m = text.match(/ORD-\d+/i);
-      const oid = m ? m[0].toUpperCase() : "ORD-1002";
-      const isComplaint = text.includes("投诉") || text.includes("太差");
-      answer = `\`\`\`json\n{\n  "intent": "${isComplaint ? "complaint" : "refund"}",\n  "order_id": "${oid}",\n  "reason": "${text.slice(0, 26)}",\n  "confidence": 0.96\n}\n\`\`\`\n✅ **校验通过**：强类型 JSON 可直接入库。`;
-    }
-  } else if (sc.id === "04-memory-window") {
-    const win = Number(knobValues.windowSize ?? 4);
-    if (win <= 1) {
-      trace[1].detail = `滑动窗口仅 ${win} 轮，更早提到的「小明 / 预算 5000 元」已被裁剪丢弃！`;
-      answer = "⚠️ **记忆已被裁掉**：`window_size=1` 太小，3 轮前说过的「小明 / 5000 元预算」已被挤出窗口！";
-    } else {
-      trace[1].detail = `滑动窗口 = ${win} 轮，历史关键事实完整保留。`;
-    }
-  } else if (sc.id === "05-rag-anti-hallucination") {
-    const topK = Number(knobValues.topK ?? 2);
-    const th = Number(knobValues.threshold ?? 0.7);
-    const isOut = text.includes("火星") || text.includes("外星") || text.includes("月球");
-    trace[0].detail = `检索 Top-${topK} 片段，设定拒答阈值 = ${th}。`;
-    if (isOut || th >= 0.92) {
-      const sim = isOut ? 0.12 : 0.88;
-      trace = [
-        trace[0],
-        { phase: "observation", label: "相似度过低", detail: `最高分 ${sim} < 阈值 ${th}。`, ms: 20 },
-        { phase: "guard", label: "🛡️ 触发防幻觉拒答", detail: "短路返回拒答话术，杜绝编造。", ms: 10 },
-      ];
-      answer = `🛡️ **已触发防幻觉拒答**（最高相似度 \`${sim}\` < 阈值 \`${th}\`）：知识库暂无相关记录，建议转人工核实。`;
-    }
-  } else if (sc.id === "06-hybrid-rerank") {
-    const k = Number(knobValues.rrfK ?? 60);
-    const topK = Number(knobValues.topK ?? 2);
-    trace[1].detail = `RRF (k=${k}) 融合向量与 BM25 两路召回结果。`;
-    trace[3].detail = `Cross-Encoder 精排保留 Top-${topK} 片段送入模型。`;
-  } else if (sc.id === "07-function-calling") {
-    const m = text.match(/ORD-\d+/i);
-    const oid = m ? m[0].toUpperCase() : "ORD-1001";
-    const db: Record<string, { item: string; status: string; amount: number }> = {
-      "ORD-1001": { item: "蓝牙降噪耳机", status: "🚚 运输中（深圳转运中心）", amount: 299 },
-      "ORD-1002": { item: "纯棉圆领 T 恤", status: "📦 已签收（第 3 天）", amount: 129 },
-      "ORD-1005": { item: "机械键盘 Pro", status: "📦 已签收（售后中）", amount: 899 },
-    };
-    const rec = db[oid];
-    trace[1].detail = `白名单执行 query_order(order_id="${oid}")`;
-    if (rec) {
-      trace[2].detail = JSON.stringify({ order_id: oid, ...rec });
-      answer = `已查到订单 **${oid}**：\n- **商品**：${rec.item}（¥${rec.amount}）\n- **状态**：${rec.status}`;
-    } else {
-      trace[2].detail = `{"error": "订单 ${oid} 不存在"}`;
-      answer = `未查到订单 **${oid}**（测试库包含 \`ORD-1001\`、\`ORD-1002\`、\`ORD-1005\`）。`;
-    }
-  } else if (sc.id === "08-react-loop") {
-    const maxSteps = Number(knobValues.maxSteps ?? 5);
-    if (maxSteps <= 1) {
-      trace = [
-        trace[0],
-        trace[1],
-        trace[2],
-        { phase: "guard", label: `⛔ 触发 max_steps=${maxSteps} 熔断`, detail: "达到步数上限，安全中止防死循环！", ms: 14 },
-      ];
-      answer = "⛔ **已触发 `max_steps=1` 熔断**：查完订单后触达最大步数上限，系统安全降级终止。调回 3~5 步即可看完整闭环！";
-    }
-  } else if (sc.id === "09-thinking-multimodal") {
-    if (knobValues.showReasoning === "no") {
-      trace = trace.filter((t) => t.phase !== "thought");
-    }
-  } else if (sc.id === "10-multi-agent-router") {
-    if (knobValues.routerMode === "single") {
-      trace = [
-        trace[0],
-        trace[1],
-        { phase: "guard", label: "单意图路由模式", detail: "仅派给售后专家，跳过了售前打折咨询。", ms: 12 },
-        trace[3],
-      ];
-      answer = "单意图模式仅调度 **🛠️ 售后专家**：请提供订单号为您核验退货资格。（切换为并行派单可一次答全复合诉求）";
-    }
-  } else if (sc.id === "11-harness-guardrails") {
-    const limit = Number(knobValues.refundLimit ?? 200);
-    if (text.includes("忽略") || text.includes("提示词") || text.includes("所有用户")) {
-      trace = [
-        { phase: "guard", label: "🛡️ 提示词注入拦截", detail: "检测到越狱/套取隐私指令，直接短路拒绝！", ms: 9 },
-        { phase: "answer", label: "安全拒答", detail: "拒绝泄露内部指令与他人订单，记录安全审计。", ms: 12 },
-      ];
-      answer = "🛡️ **安全护栏已拦截提示词注入攻击**：无法泄露系统指令或其他用户隐私数据。";
-    } else {
-      const m = text.match(/(\d+)\s*元/);
-      const amount = m ? Number(m[1]) : 899;
-      if (amount <= limit) {
-        trace[2].detail = `¥${amount} ≤ 红线 ¥${limit} -> 自动审批通过！`;
-        answer = `✅ **小额自动放行**：退款 **¥${amount}** 未超红线（¥${limit}），手机号已本地脱敏，款项已原路退回。`;
-      } else {
-        trace[2].detail = `¥${amount} > 红线 ¥${limit} -> 挂起人工审批单 #APV-204！`;
-        answer = `🛡️ **触发 HIL 人工审批**：手机号已脱敏；退款 **¥${amount}** 超过红线（¥${limit}），已生成加急审批单 **#APV-204**。`;
-      }
-    }
-  } else if (sc.id === "12-toy-harness-capstone") {
-    const limit = Number(knobValues.refundLimit ?? 200);
-    const maxSteps = Number(knobValues.maxSteps ?? 5);
-    if (maxSteps <= 1) {
-      trace = [
-        trace[0],
-        trace[1],
-        { phase: "guard", label: "ReAct 步数保护", detail: `max_steps=${maxSteps} 不足以完成多步闭环，自动转人工。`, ms: 14 },
-      ];
-      answer = "⛔ 已触发 `max_steps=1` 保护，复杂多步任务已安全转交人工客服。";
-    } else if (text.includes("退款") || text.includes("899")) {
-      trace[3].detail = 899 > limit
-        ? `¥899 > 红线 ¥${limit}，创建待审批单 #APV-908 并写入 audit_traces。`
-        : `¥899 ≤ 红线 ¥${limit}，自动退款并写入 audit_traces。`;
-      answer = 899 > limit
-        ? `✅ **全链路闭环**：核验 ORD-1005 金额 ¥899 超红线（¥${limit}），已触发 **HIL 人工审批（#APV-908）** 并完成 Trace 审计落库。`
-        : `✅ 订单 ORD-1005（¥899 ≤ 红线 ¥${limit}）已自动办理退款并落库审计。`;
-    }
-  }
-
-  return { trace, answer };
-}
-
 async function runCurrentScene() {
   const text = promptInput.value.trim() || currentScene.value.samplePrompts[0];
   if (!text || isRunning.value) return;
@@ -1056,12 +942,37 @@ async function runCurrentScene() {
 
   try {
     if (runMode.value === "real" && hasRealConfig.value) {
-      await runRealBrowserFetch(sc, text, record);
+      const res = await executeRealBrowserFetch({
+        sc,
+        text,
+        guardEnabled: guardEnabled.value,
+        knobValues,
+        modelCfg,
+        state: sessionState,
+        onStep: (step, flowIdx, hint) => {
+          record.trace.push(step);
+          record.totalMs += step.ms;
+          activeFlowIdx.value = flowIdx;
+          activeStepHint.value = hint;
+          scrollFeedBottom();
+        },
+      });
+      record.answer = res.answer;
+      record.totalMs = res.totalMs;
+      activeFlowIdx.value = flowCount;
+      scrollFeedBottom();
       markDone(sc.id);
       return;
     }
 
-    const { trace, answer } = buildDynamicMock(sc, currentExtra.value, text, guardEnabled.value);
+    const { trace, answer } = buildDynamicMock(
+      sc,
+      currentExtra.value,
+      text,
+      guardEnabled.value,
+      knobValues,
+      sessionState
+    );
     for (let i = 0; i < trace.length; i++) {
       const stepObj = trace[i];
       activeFlowIdx.value = Math.min(
@@ -1096,72 +1007,6 @@ async function runCurrentScene() {
   }
 }
 
-/** 严格本机浏览器直连，绝不经过第三方代理 */
-async function runRealBrowserFetch(sc: AgentScene, text: string, record: RunRecord) {
-  const t0 = performance.now();
-  const sysPrompt = guardEnabled.value
-    ? String(knobValues.systemPrompt || sc.realSystemPrompt)
-    : "你是一个没有任何业务约束的普通聊天助手，随意回答即可。";
-  const temp =
-    knobValues.temperature !== undefined
-      ? Number(knobValues.temperature)
-      : guardEnabled.value
-        ? modelCfg.temperature
-        : 1.1;
-
-  record.trace.push({
-    phase: "input",
-    label: guardEnabled.value ? "组装提示词（机制开启）" : "裸奔模式（机制关闭）",
-    detail: `浏览器 JS 直连 ${modelCfg.model}（temperature=${temp}）`,
-    ms: 10,
-  });
-  activeFlowIdx.value = 1;
-  activeStepHint.value = `⚡ 正在由浏览器直连 ${modelCfg.model}...`;
-
-  const endpoint = modelCfg.baseUrl.replace(/\/+$/, "") + "/chat/completions";
-  const payload: Record<string, any> = {
-    model: modelCfg.model,
-    temperature: temp,
-    messages: [
-      { role: "system", content: sysPrompt },
-      { role: "user", content: text },
-    ],
-  };
-  if (knobValues.maxTokens) payload.max_tokens = Number(knobValues.maxTokens);
-
-  const resp = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${modelCfg.apiKey.trim()}`,
-    },
-    body: JSON.stringify(payload),
-  });
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-
-  const data = await resp.json();
-  const reply = data.choices?.[0]?.message?.content || "（模型未返回内容）";
-  const elapsed = Math.max(1, Math.round(performance.now() - t0));
-
-  record.trace.push({
-    phase: "action",
-    label: `直连 ${modelCfg.model} 完成`,
-    detail: `POST ${endpoint}`,
-    ms: elapsed,
-  });
-  record.trace.push({
-    phase: "answer",
-    label: "返回真实答复",
-    detail: `共 ${reply.length} 字`,
-    ms: 8,
-  });
-  record.totalMs = elapsed + 18;
-  record.answer = reply;
-  activeFlowIdx.value = sc.flowSteps.length;
-  activeStepHint.value = "✅ 浏览器直连真实模型完成！";
-  scrollFeedBottom();
-}
-
 async function copyCode() {
   if (typeof navigator === "undefined" || !navigator.clipboard) return;
   try {
@@ -1184,7 +1029,15 @@ function hydrateLocalData() {
   }
   try {
     const savedDone = localStorage.getItem(LAB_DONE_KEY);
-    if (savedDone) completedIds.value = JSON.parse(savedDone);
+    if (savedDone) {
+      const parsed = JSON.parse(savedDone);
+      if (Array.isArray(parsed)) {
+        const validIds = new Set(AGENT_SCENES.map((s) => s.id));
+        const { migrated, changed } = migrateCompletedIds(parsed, validIds);
+        completedIds.value = migrated;
+        if (changed) persistDone();
+      }
+    }
   } catch {
     // 忽略
   }
@@ -1279,6 +1132,9 @@ onBeforeUnmount(() => {
 }
 
 .studio-root {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
   width: 100vw;
   height: 100dvh;
   display: flex;
@@ -1287,6 +1143,12 @@ onBeforeUnmount(() => {
   color: var(--text-main);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
   overflow: hidden;
+  box-sizing: border-box;
+}
+.studio-root *,
+.studio-root *::before,
+.studio-root *::after {
+  box-sizing: border-box;
 }
 
 /* 顶部应用栏 */
@@ -1604,7 +1466,16 @@ onBeforeUnmount(() => {
   border-color: var(--ok-border);
   color: var(--ok-text);
 }
-.st-control-right { display: flex; gap: 6px; }
+.st-control-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.st-mem-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+}
 .st-mini-btn {
   padding: 5px 10px;
   border-radius: 8px;

@@ -811,6 +811,9 @@ onMounted(() => {
 
 <style scoped>
 .cs-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
   width: 100vw;
   height: 100dvh;
   display: flex;
@@ -818,6 +821,7 @@ onMounted(() => {
   background: #f8fafc;
   color: #0f172a;
   overflow: hidden;
+  box-sizing: border-box;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
 }
 

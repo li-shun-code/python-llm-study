@@ -3,19 +3,13 @@
     <!-- 顶部应用栏 -->
     <header class="st-header">
       <div class="st-head-left">
-        <a :href="resolveLink('/')" class="st-back-btn">← 返回主站</a>
+        <a :href="resolveLink('/')" class="st-back-btn" title="返回主站">←<span class="hide-xs"> 返回主站</span></a>
         <div class="st-brand">
-          <span class="st-logo">🧪</span>
-          <strong>ToyAgent 场景实验室</strong>
-          <span class="st-step-pill">Step {{ currentScene.num }} / {{ totalScenes }}</span>
+          <span class="st-logo hide-xs">🧪</span>
+          <strong class="hide-md">ToyAgent 场景实验室</strong>
+          <span class="st-step-pill">Step {{ currentScene.num }}<span class="hide-xs"> / {{ totalScenes }}</span></span>
+          <span class="st-mobile-scene-title">{{ currentScene.title }}</span>
         </div>
-      </div>
-
-      <!-- 移动端三栏切换器 -->
-      <div class="st-mobile-tabs">
-        <button type="button" :class="{ active: mobilePane === 'nav' }" @click="mobilePane = 'nav'">目录</button>
-        <button type="button" :class="{ active: mobilePane === 'play' }" @click="mobilePane = 'play'">对话</button>
-        <button type="button" :class="{ active: mobilePane === 'doc' }" @click="mobilePane = 'doc'">教程</button>
       </div>
 
       <div class="st-head-right">
@@ -44,9 +38,10 @@
         <button
           type="button"
           :class="['st-cfg-btn', { connected: hasRealConfig && runMode === 'real' }]"
+          title="独立模型配置"
           @click="showConfigModal = true"
         >
-          ⚙️ {{ hasRealConfig ? `模型: ${modelCfg.model}` : "独立模型配置" }}
+          ⚙️<span class="hide-xs"> {{ hasRealConfig ? `模型: ${modelCfg.model}` : "独立模型配置" }}</span>
         </button>
 
         <button
@@ -55,7 +50,7 @@
           title="导出或导入全站个人配置与学习进度"
           @click="showBackupModal = true"
         >
-          💾 备份/导入
+          💾<span class="hide-xs"> 备份/导入</span>
         </button>
 
         <button
@@ -64,10 +59,17 @@
           :title="isDark ? '切换为纯净白色主题' : '切换为暗色护眼主题'"
           @click="toggleTheme"
         >
-          {{ isDark ? "☀️ 浅色" : "🌙 暗色" }}
+          {{ isDark ? "☀️" : "🌙" }}<span class="hide-xs"> {{ isDark ? "浅色" : "暗色" }}</span>
         </button>
       </div>
     </header>
+
+    <!-- 移动端独立分段导航栏（避免挤占顶部栏） -->
+    <div class="st-mobile-bar">
+      <button type="button" :class="{ active: mobilePane === 'nav' }" @click="mobilePane = 'nav'">📚 目录</button>
+      <button type="button" :class="{ active: mobilePane === 'play' }" @click="mobilePane = 'play'">💬 对话</button>
+      <button type="button" :class="{ active: mobilePane === 'doc' }" @click="mobilePane = 'doc'">📖 教程</button>
+    </div>
 
     <!-- 主体三栏工作台：左侧目录 / 中间对话框 / 右侧本关教程 -->
     <div class="st-workspace">
@@ -104,172 +106,208 @@
 
       <!-- 中栏：真实对话交互区 -->
       <main :class="['st-center', { 'mobile-show': mobilePane === 'play' }]">
-        <!-- 顶部精简控制条 -->
+        <!-- 顶部控制区（移动端默认折叠为一行快捷条，把空间留给对话） -->
         <div class="st-stage-head">
-          <div class="st-stage-title-row">
-            <div>
-              <h1 class="st-stage-h1">
-                <span class="st-num-badge">Step {{ currentScene.num }}</span>
-                {{ currentScene.title }}
-                <code class="st-cls-chip">{{ currentScene.className }}</code>
-              </h1>
-              <p class="st-stage-sub">{{ currentScene.subtitle }}</p>
-            </div>
-
-            <div class="st-mode-pills">
+          <!-- 移动端专属单行快捷条 -->
+          <div class="st-mobile-strip">
+            <button
+              v-if="currentExtra"
+              type="button"
+              :class="['st-mob-ab', guardEnabled ? 'on' : 'off']"
+              :disabled="isRunning"
+              @click="guardEnabled = !guardEnabled"
+            >
+              {{ guardEnabled ? "🛡️ 机制开启" : "🚨 翻车对照" }}
+            </button>
+            <span v-if="memoryBadgeText" class="st-mem-badge">{{ memoryBadgeText }}</span>
+            <div class="st-mob-strip-right">
               <button
                 type="button"
-                :class="['st-mode-pill', { active: runMode === 'mock' }]"
-                @click="runMode = 'mock'"
+                :class="['st-mini-btn', { active: showMobilePanel }]"
+                @click="showMobilePanel = !showMobilePanel"
               >
-                🎭 JS 沙盒
+                🎛️ 选项 {{ showMobilePanel ? "▴" : "▾" }}
               </button>
               <button
-                type="button"
-                :class="['st-mode-pill', { active: runMode === 'real' }]"
-                @click="switchToRealMode"
-              >
-                ⚡ 直连真模型
-              </button>
-            </div>
-          </div>
-
-          <!-- A/B 机制开关 + 调参/清空 -->
-          <div v-if="currentExtra" class="st-control-strip">
-            <div class="st-ab-switch">
-              <button
-                type="button"
-                :class="['st-ab-btn off', { active: !guardEnabled }]"
-                :disabled="isRunning"
-                @click="guardEnabled = false"
-              >
-                🚨 {{ currentExtra.abLabels.off }}
-              </button>
-              <button
-                type="button"
-                :class="['st-ab-btn on', { active: guardEnabled }]"
-                :disabled="isRunning"
-                @click="guardEnabled = true"
-              >
-                🛡️ {{ currentExtra.abLabels.on }}
-              </button>
-            </div>
-
-            <div class="st-control-right">
-              <span v-if="memoryBadgeText" class="st-mem-badge">{{ memoryBadgeText }}</span>
-              <button
-                v-if="isStatefulScene"
+                v-if="runRecords.length > 0"
                 type="button"
                 class="st-mini-btn"
                 :disabled="isRunning"
-                title="清空当前记忆或用户画像重新开始实验"
-                @click="resetSessionMemory"
-              >
-                🔄 重置记忆
-              </button>
-              <button
-                v-if="currentExtra.knobs.length"
-                type="button"
-                :class="['st-mini-btn', { active: showKnobs }]"
-                @click="showKnobs = !showKnobs"
-              >
-                🎛️ 参数调节 {{ showKnobs ? "▴" : "▾" }}
-              </button>
-              <button
-                type="button"
-                class="st-mini-btn"
-                :disabled="runRecords.length === 0 || isRunning"
+                title="清空对话"
                 @click="runRecords = []"
               >
-                🗑️ 清空对话
+                🗑️
               </button>
             </div>
           </div>
 
-          <!-- 可折叠参数调节抽屉 -->
-          <div v-if="showKnobs && currentExtra && currentExtra.knobs.length" class="st-knobs-drawer">
-            <div class="st-knobs-grid">
-              <div v-for="knob in currentExtra.knobs" :key="knob.key" class="st-knob-card">
-                <div class="st-knob-top">
-                  <label :for="'st-knob-' + knob.key">{{ knob.label }}</label>
-                  <span v-if="knob.type === 'range'" class="st-knob-val">
-                    {{ knobValues[knob.key] }}{{ knob.unit ? ` ${knob.unit}` : "" }}
-                  </span>
-                </div>
-                <input
-                  v-if="knob.type === 'range'"
-                  :id="'st-knob-' + knob.key"
-                  v-model.number="knobValues[knob.key]"
-                  type="range"
-                  :min="knob.min"
-                  :max="knob.max"
-                  :step="knob.step"
-                  class="st-range"
-                  :disabled="isRunning"
-                />
-                <select
-                  v-else-if="knob.type === 'select'"
-                  :id="'st-knob-' + knob.key"
-                  v-model="knobValues[knob.key]"
-                  class="st-select"
-                  :disabled="isRunning"
-                >
-                  <option v-for="opt in knob.options" :key="opt.value" :value="opt.value">
-                    {{ opt.label }}
-                  </option>
-                </select>
-                <input
-                  v-else
-                  :id="'st-knob-' + knob.key"
-                  v-model="knobValues[knob.key]"
-                  type="text"
-                  class="st-text-input"
-                  :disabled="isRunning"
-                />
-                <div v-if="knob.tip" class="st-knob-tip">{{ knob.tip }}</div>
+          <!-- 桌面常显 / 移动端可折叠的完整控制面板 -->
+          <div :class="['st-stage-collapsible', { 'mobile-open': showMobilePanel }]">
+            <div class="st-stage-title-row">
+              <div>
+                <h1 class="st-stage-h1">
+                  <span class="st-num-badge">Step {{ currentScene.num }}</span>
+                  {{ currentScene.title }}
+                  <code class="st-cls-chip">{{ currentScene.className }}</code>
+                </h1>
+                <p class="st-stage-sub">{{ currentScene.subtitle }}</p>
               </div>
-            </div>
-            <div class="st-knobs-foot">
-              <span class="st-knob-note">修改参数后直接发送消息即可在对话中对比差异</span>
-              <button type="button" class="st-link-btn" @click="resetKnobs">↺ 恢复默认</button>
-            </div>
-          </div>
 
-          <!-- 精简执行流程图 -->
-          <div class="st-pipeline">
-            <div class="st-pipe-head">
-              <span class="st-pipe-status">
-                {{ activeStepHint || "⚡ 执行流程图（发送消息后逐节点演示）" }}
-              </span>
-              <div class="st-speed-pills">
+              <div class="st-mode-pills">
                 <button
-                  v-for="sp in SPEEDS"
-                  :key="sp.key"
                   type="button"
-                  :class="['st-speed-btn', { active: speedKey === sp.key }]"
-                  @click="speedKey = sp.key"
+                  :class="['st-mode-pill', { active: runMode === 'mock' }]"
+                  @click="runMode = 'mock'"
                 >
-                  {{ sp.label }}
+                  🎭 JS 沙盒
+                </button>
+                <button
+                  type="button"
+                  :class="['st-mode-pill', { active: runMode === 'real' }]"
+                  @click="switchToRealMode"
+                >
+                  ⚡ 直连真模型
                 </button>
               </div>
             </div>
-            <div class="st-pipe-nodes">
-              <template v-for="(step, idx) in currentScene.flowSteps" :key="step">
-                <div
-                  :class="[
-                    'st-pipe-node',
-                    {
-                      active: activeFlowIdx === idx,
-                      passed: activeFlowIdx > idx && lastRunGuard,
-                      broken: activeFlowIdx >= idx && !lastRunGuard && (isRunning || runRecords.length > 0),
-                    },
-                  ]"
+
+            <!-- A/B 机制开关 + 调参/清空 -->
+            <div v-if="currentExtra" class="st-control-strip">
+              <div class="st-ab-switch">
+                <button
+                  type="button"
+                  :class="['st-ab-btn off', { active: !guardEnabled }]"
+                  :disabled="isRunning"
+                  @click="guardEnabled = false"
                 >
-                  <span class="st-node-idx">{{ idx + 1 }}</span>
-                  <span>{{ step }}</span>
+                  🚨 {{ currentExtra.abLabels.off }}
+                </button>
+                <button
+                  type="button"
+                  :class="['st-ab-btn on', { active: guardEnabled }]"
+                  :disabled="isRunning"
+                  @click="guardEnabled = true"
+                >
+                  🛡️ {{ currentExtra.abLabels.on }}
+                </button>
+              </div>
+
+              <div class="st-control-right">
+                <span v-if="memoryBadgeText" class="st-mem-badge hide-md">{{ memoryBadgeText }}</span>
+                <button
+                  v-if="isStatefulScene"
+                  type="button"
+                  class="st-mini-btn"
+                  :disabled="isRunning"
+                  title="清空当前记忆或用户画像重新开始实验"
+                  @click="resetSessionMemory"
+                >
+                  🔄 重置记忆
+                </button>
+                <button
+                  v-if="currentExtra.knobs.length"
+                  type="button"
+                  :class="['st-mini-btn', { active: showKnobs }]"
+                  @click="showKnobs = !showKnobs"
+                >
+                  🎛️ 参数调节 {{ showKnobs ? "▴" : "▾" }}
+                </button>
+                <button
+                  type="button"
+                  class="st-mini-btn hide-md"
+                  :disabled="runRecords.length === 0 || isRunning"
+                  @click="runRecords = []"
+                >
+                  🗑️ 清空对话
+                </button>
+              </div>
+            </div>
+
+            <!-- 可折叠参数调节抽屉 -->
+            <div v-if="showKnobs && currentExtra && currentExtra.knobs.length" class="st-knobs-drawer">
+              <div class="st-knobs-grid">
+                <div v-for="knob in currentExtra.knobs" :key="knob.key" class="st-knob-card">
+                  <div class="st-knob-top">
+                    <label :for="'st-knob-' + knob.key">{{ knob.label }}</label>
+                    <span v-if="knob.type === 'range'" class="st-knob-val">
+                      {{ knobValues[knob.key] }}{{ knob.unit ? ` ${knob.unit}` : "" }}
+                    </span>
+                  </div>
+                  <input
+                    v-if="knob.type === 'range'"
+                    :id="'st-knob-' + knob.key"
+                    v-model.number="knobValues[knob.key]"
+                    type="range"
+                    :min="knob.min"
+                    :max="knob.max"
+                    :step="knob.step"
+                    class="st-range"
+                    :disabled="isRunning"
+                  />
+                  <select
+                    v-else-if="knob.type === 'select'"
+                    :id="'st-knob-' + knob.key"
+                    v-model="knobValues[knob.key]"
+                    class="st-select"
+                    :disabled="isRunning"
+                  >
+                    <option v-for="opt in knob.options" :key="opt.value" :value="opt.value">
+                      {{ opt.label }}
+                    </option>
+                  </select>
+                  <input
+                    v-else
+                    :id="'st-knob-' + knob.key"
+                    v-model="knobValues[knob.key]"
+                    type="text"
+                    class="st-text-input"
+                    :disabled="isRunning"
+                  />
+                  <div v-if="knob.tip" class="st-knob-tip">{{ knob.tip }}</div>
                 </div>
-                <span v-if="idx < currentScene.flowSteps.length - 1" class="st-pipe-arrow">→</span>
-              </template>
+              </div>
+              <div class="st-knobs-foot">
+                <span class="st-knob-note">修改参数后直接发送消息即可在对话中对比差异</span>
+                <button type="button" class="st-link-btn" @click="resetKnobs">↺ 恢复默认</button>
+              </div>
+            </div>
+
+            <!-- 精简执行流程图 -->
+            <div class="st-pipeline">
+              <div class="st-pipe-head">
+                <span class="st-pipe-status">
+                  {{ activeStepHint || "⚡ 执行流程图（发送消息后逐节点演示）" }}
+                </span>
+                <div class="st-speed-pills">
+                  <button
+                    v-for="sp in SPEEDS"
+                    :key="sp.key"
+                    type="button"
+                    :class="['st-speed-btn', { active: speedKey === sp.key }]"
+                    @click="speedKey = sp.key"
+                  >
+                    {{ sp.label }}
+                  </button>
+                </div>
+              </div>
+              <div class="st-pipe-nodes">
+                <template v-for="(step, idx) in currentScene.flowSteps" :key="step">
+                  <div
+                    :class="[
+                      'st-pipe-node',
+                      {
+                        active: activeFlowIdx === idx,
+                        passed: activeFlowIdx > idx && lastRunGuard,
+                        broken: activeFlowIdx >= idx && !lastRunGuard && (isRunning || runRecords.length > 0),
+                      },
+                    ]"
+                  >
+                    <span class="st-node-idx">{{ idx + 1 }}</span>
+                    <span>{{ step }}</span>
+                  </div>
+                  <span v-if="idx < currentScene.flowSteps.length - 1" class="st-pipe-arrow">→</span>
+                </template>
+              </div>
             </div>
           </div>
         </div>
@@ -616,6 +654,7 @@ const isDark = ref(false);
 const showLeft = ref(true);
 const showRight = ref(true);
 const showKnobs = ref(false);
+const showMobilePanel = ref(false);
 const showConfigModal = ref(false);
 const showBackupModal = ref(false);
 const backupIncludeKeys = ref(true);
@@ -752,6 +791,7 @@ watch(
     lastRunGuard.value = true;
     showHint.value = false;
     showSolution.value = false;
+    showMobilePanel.value = false;
     clearSessionState();
     resetKnobs();
   },
@@ -865,6 +905,7 @@ async function runCurrentScene() {
   if (!text || isRunning.value) return;
 
   promptInput.value = "";
+  showMobilePanel.value = false;
   isRunning.value = true;
   lastRunGuard.value = guardEnabled.value;
   activeFlowIdx.value = 0;
@@ -1152,21 +1193,72 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 
-.st-mobile-tabs { display: none; gap: 4px; }
-.st-mobile-tabs button {
-  padding: 5px 10px;
-  border-radius: 8px;
+.st-mobile-scene-title {
+  display: none;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st-mobile-bar {
+  display: none;
+  flex-shrink: 0;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+.st-mobile-bar button {
+  height: 34px;
+  border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--bg-subtle);
   color: var(--text-sub);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
-.st-mobile-tabs button.active {
+.st-mobile-bar button.active {
   background: var(--accent);
   border-color: var(--accent);
   color: #ffffff;
+}
+.st-mobile-strip {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.st-mob-strip-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.st-mob-ab {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.st-mob-ab.on {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
+}
+.st-mob-ab.off {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+}
+.st-stage-collapsible {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
 }
 
 /* 三栏主体 */
@@ -2012,7 +2104,24 @@ onBeforeUnmount(() => {
 
 @media (max-width: 960px) {
   .hide-md, .hide-sm { display: none !important; }
-  .st-mobile-tabs { display: flex; }
+  .st-header {
+    height: 48px;
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .st-head-left {
+    min-width: 0;
+    flex: 1;
+    gap: 6px;
+  }
+  .st-brand {
+    min-width: 0;
+    flex: 1;
+    gap: 6px;
+  }
+  .st-mobile-scene-title { display: inline-block; }
+  .st-head-right { gap: 5px; flex-shrink: 0; }
+  .st-mobile-bar { display: grid; }
   .st-left, .st-center, .st-right {
     display: none !important;
     width: 100% !important;
@@ -2021,7 +2130,88 @@ onBeforeUnmount(() => {
   .st-left.mobile-show, .st-center.mobile-show, .st-right.mobile-show {
     display: flex !important;
   }
-  .st-brand strong { display: none; }
+  .st-stage-head {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .st-mobile-strip { display: flex; }
+  .st-stage-collapsible {
+    display: none;
+    max-height: 46dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-soft);
+  }
+  .st-stage-collapsible.mobile-open {
+    display: flex;
+  }
+  .st-stage-sub { display: none; }
+  .st-feed {
+    padding: 12px 12px 16px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .st-chat-wrap { gap: 14px; }
+  .st-empty-stage { padding: 12px 4px; }
+  .st-empty-icon { font-size: 26px; margin-bottom: 6px; }
+  .st-empty-title { font-size: 15px; }
+  .st-empty-desc { font-size: 12.5px; margin-bottom: 12px; }
+  .st-sample-card { padding: 9px 12px; font-size: 12.5px; }
+  .st-composer {
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+  }
+  .st-prompt-bar {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .st-prompt-bar::-webkit-scrollbar { display: none; }
+  .st-prompt-lbl { display: none; }
+  .st-chat-box { padding: 5px 6px 5px 13px; }
   .st-chat-input { font-size: 16px; }
+  .st-nav-scroll,
+  .st-right-body {
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(22px + env(safe-area-inset-bottom));
+  }
+  .st-step-item { padding: 10px 10px; }
+  .st-right-body { padding: 12px 12px calc(22px + env(safe-area-inset-bottom)); }
+  .st-modal {
+    max-height: 88dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 15px 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .hide-xs { display: none !important; }
+  .st-back-btn {
+    padding: 5px 9px;
+    font-size: 13px;
+  }
+  .st-icon-btn, .st-cfg-btn, .st-theme-btn {
+    height: 32px;
+    padding: 0 9px;
+    font-size: 14px;
+  }
+  .st-bot-avatar { display: none; }
+  .st-user-bubble {
+    max-width: 88%;
+    padding: 9px 13px;
+    font-size: 14.5px;
+  }
+  .st-ai-bubble {
+    padding: 10px 12px;
+    font-size: 14.5px;
+    line-height: 1.65;
+  }
+  .st-trace-toggle {
+    max-width: 100%;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    gap: 5px;
+  }
+  .st-trace-panel { padding: 8px; }
+  .st-knobs-grid { grid-template-columns: 1fr; }
 }
 </style>

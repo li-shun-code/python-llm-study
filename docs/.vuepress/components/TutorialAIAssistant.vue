@@ -117,7 +117,7 @@
             <div class="ai-thinking-body">{{ m.reasoning }}</div>
           </details>
 
-          <div class="ai-bubble">{{ m.content }}</div>
+          <div class="ai-bubble" v-html="renderMarkdown(m.content)"></div>
 
           <div v-if="m.citations && m.citations.length" class="ai-citations">
             <span class="ai-cite-label">📖 参考：</span>
@@ -302,6 +302,101 @@ const OPENAI_TOOLS = [
 
 function resolveLink(path: string): string {
   return withBase(path);
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatInlineMd(text: string): string {
+  const inlineCodes: string[] = [];
+  let s = text.replace(/`([^`\n]+)`/g, (_, code) => {
+    const idx = inlineCodes.push(`<code class="ai-inline-code">${code}</code>`) - 1;
+    return `%%INLINECODE_${idx}%%`;
+  });
+
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, (_, label, url) => {
+    const isExternal = url.startsWith("http");
+    const attrs = isExternal ? ' target="_blank" rel="noopener noreferrer"' : "";
+    return `<a href="${url}"${attrs}>${label}</a>`;
+  });
+  s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/__(.+?)__/g, "<strong>$1</strong>");
+  s = s.replace(/(?<!\*)\*([^\*\n]+)\*(?!\*)/g, "<em>$1</em>");
+  s = s.replace(/%%INLINECODE_(\d+)%%/g, (_, idx) => inlineCodes[Number(idx)] || "");
+  return s;
+}
+
+function renderMarkdown(raw: string): string {
+  if (!raw) return "";
+  const escaped = escapeHtml(raw.replace(/\r\n/g, "\n"));
+  const codeBlocks: string[] = [];
+
+  const withPlaceholders = escaped.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const langTag = lang ? `<span class="ai-code-lang">${lang}</span>` : "";
+    const html = `<pre class="ai-code-block">${langTag}<code>${code.replace(/\n$/, "")}</code></pre>`;
+    const idx = codeBlocks.push(html) - 1;
+    return `\n%%CODEBLOCK_${idx}%%\n`;
+  });
+
+  const lines = withPlaceholders.split("\n");
+  const out: string[] = [];
+  let inUl = false;
+  let inOl = false;
+
+  const closeLists = () => {
+    if (inUl) { out.push("</ul>"); inUl = false; }
+    if (inOl) { out.push("</ol>"); inOl = false; }
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const cbMatch = trimmed.match(/^%%CODEBLOCK_(\d+)%%$/);
+    if (cbMatch) {
+      closeLists();
+      out.push(codeBlocks[Number(cbMatch[1])] || "");
+      continue;
+    }
+    if (!trimmed) {
+      closeLists();
+      out.push("<div class=\"ai-md-gap\"></div>");
+      continue;
+    }
+    const hMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
+    if (hMatch) {
+      closeLists();
+      out.push(`<div class="ai-md-h">${formatInlineMd(hMatch[1])}</div>`);
+      continue;
+    }
+    const bqMatch = trimmed.match(/^&gt;\s?(.*)$/);
+    if (bqMatch) {
+      closeLists();
+      out.push(`<blockquote class="ai-md-quote">${formatInlineMd(bqMatch[1])}</blockquote>`);
+      continue;
+    }
+    const ulMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+    if (ulMatch) {
+      if (inOl) { out.push("</ol>"); inOl = false; }
+      if (!inUl) { out.push("<ul class=\"ai-md-list\">"); inUl = true; }
+      out.push(`<li>${formatInlineMd(ulMatch[1])}</li>`);
+      continue;
+    }
+    const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+    if (olMatch) {
+      if (inUl) { out.push("</ul>"); inUl = false; }
+      if (!inOl) { out.push("<ol class=\"ai-md-list\">"); inOl = true; }
+      out.push(`<li>${formatInlineMd(olMatch[1])}</li>`);
+      continue;
+    }
+    closeLists();
+    out.push(`<p class="ai-md-p">${formatInlineMd(line)}</p>`);
+  }
+  closeLists();
+  return out.join("");
 }
 
 function syncCurrentPageContext() {
@@ -864,11 +959,25 @@ onMounted(() => {
   border-radius: 14px;
   font-size: 14px;
   line-height: 1.65;
-  white-space: pre-wrap;
+  white-space: normal;
   word-break: break-word;
 }
 .ai-msg.user .ai-bubble { background: #2563eb; color: #ffffff; border-bottom-right-radius: 4px; }
 .ai-msg.assistant .ai-bubble { background: #f8fafc; color: #0f172a; border: 1px solid #eef2f6; border-bottom-left-radius: 4px; }
+.ai-bubble :deep(.ai-md-p) { margin: 0 0 4px; }
+.ai-bubble :deep(.ai-md-p:last-child) { margin-bottom: 0; }
+.ai-bubble :deep(.ai-md-gap) { height: 6px; }
+.ai-bubble :deep(.ai-md-h) { font-size: 14.5px; font-weight: 700; margin: 6px 0 4px; }
+.ai-bubble :deep(.ai-md-list) { margin: 4px 0; padding-left: 18px; }
+.ai-bubble :deep(.ai-md-list li) { margin: 2px 0; }
+.ai-bubble :deep(.ai-md-quote) { margin: 6px 0; padding: 4px 10px; border-left: 3px solid #93c5fd; background: rgba(37, 99, 235, 0.05); border-radius: 4px; color: #334155; }
+.ai-bubble :deep(strong) { font-weight: 700; }
+.ai-bubble :deep(.ai-inline-code) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; padding: 1px 5px; border-radius: 4px; background: rgba(15, 23, 42, 0.07); }
+.ai-msg.user .ai-bubble :deep(.ai-inline-code) { background: rgba(255, 255, 255, 0.22); color: #ffffff; }
+.ai-bubble :deep(.ai-code-block) { position: relative; margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: #0f172a; color: #f8fafc; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.55; overflow-x: auto; white-space: pre; }
+.ai-bubble :deep(.ai-code-lang) { display: block; font-size: 10.5px; color: #94a3b8; margin-bottom: 4px; text-transform: uppercase; }
+.ai-bubble :deep(a) { color: #2563eb; text-decoration: underline; }
+.ai-msg.user .ai-bubble :deep(a) { color: #dbeafe; }
 
 .ai-thinking {
   width: 100%;

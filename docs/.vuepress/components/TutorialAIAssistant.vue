@@ -232,7 +232,9 @@ const pendingImgName = ref<string | null>(null);
 
 const currentPageTitle = ref("");
 const currentPageExcerpt = ref("");
-const isStandaloneApp = computed(() => route.path.includes("/capstone/live-demo"));
+const isStandaloneApp = computed(
+  () => route.path.includes("/capstone/live-demo") || route.path.includes("/agent-lab/studio")
+);
 const isChapterPage = computed(() => /\/\d{2}-/.test(route.path));
 
 const features = reactive({

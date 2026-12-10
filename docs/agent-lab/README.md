@@ -4,6 +4,8 @@ title: Python Agent 场景实验室总览
 
 # Python Agent 场景实验室（12 关交互式实战）
 
+> 🚀 **[进入沉浸式三栏独立工作台（支持浅色/暗色切换、独立模型配置、#step01~#step12 直达） →](./studio.md)**
+
 每一关都不是静态动画，而是一个完整的**四段式微实验**：
 1. **A/B 翻车对照**：一键关闭本关护栏/机制，亲眼看它怎么在生产中翻车，再开启机制对比修复效果。
 2. **实时参数调优**：拖动 `temperature`、`window_size`、`threshold`、`max_steps`、`refundLimit` 等参数，立刻观察执行轨迹变化。

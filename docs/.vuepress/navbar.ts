@@ -54,7 +54,7 @@ export default navbar([
   },
   {
     text: "场景实验室",
-    link: "/agent-lab/01-chat-mvp",
+    link: "/agent-lab/studio",
   },
   {
     text: "计算机基础",

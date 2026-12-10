@@ -7,6 +7,7 @@ import ToyAgentLab from "./components/ToyAgentLab.vue";
 import RoadmapMap from "./components/RoadmapMap.vue";
 import SmartCSDemo from "./components/SmartCSDemo.vue";
 import PythonRunner from "./components/PythonRunner.vue";
+import ToyAgentStudio from "./components/ToyAgentStudio.vue";
 
 export default defineClientConfig({
   enhance({ app }) {
@@ -17,6 +18,7 @@ export default defineClientConfig({
     app.component("RoadmapMap", RoadmapMap);
     app.component("SmartCSDemo", SmartCSDemo);
     app.component("PythonRunner", PythonRunner);
+    app.component("ToyAgentStudio", ToyAgentStudio);
   },
   rootComponents: [TutorialAIAssistant],
 });

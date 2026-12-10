@@ -41,7 +41,8 @@
       <div v-if="currentPageTitle" class="ai-context-bar">
         <span class="ai-ctx-text">📍 当前阅读：{{ currentPageTitle }}</span>
         <div class="ai-ctx-btns">
-          <button type="button" class="ai-ctx-btn" @click="askExplainCurrentPage">💡 白话重讲本页</button>
+          <button type="button" class="ai-ctx-btn" @click="askSummarizeCurrentPage">📋 总结本页</button>
+          <button type="button" class="ai-ctx-btn" @click="askExplainCurrentPage">💡 白话重讲</button>
           <button type="button" class="ai-ctx-btn" @click="askQuizCurrentPage">📝 出2题考我</button>
         </div>
       </div>
@@ -232,6 +233,8 @@ const pendingImgName = ref<string | null>(null);
 
 const currentPageTitle = ref("");
 const currentPageExcerpt = ref("");
+const currentPageHeadings = ref<string[]>([]);
+const currentVisibleSection = ref("");
 const isStandaloneApp = computed(
   () => route.path.includes("/capstone/live-demo") || route.path.includes("/agent-lab/studio")
 );
@@ -401,23 +404,54 @@ function renderMarkdown(raw: string): string {
   return out.join("");
 }
 
+function cleanHeadingText(raw: string | null | undefined): string {
+  return (raw || "").replace(/^#+\s*|\s*#+$/g, "").replace(/\s+/g, " ").trim();
+}
+
+function capturePageContextNow() {
+  if (typeof window === "undefined") return;
+  const h1El = document.querySelector(".vp-page-title h1, .theme-hope-content h1, [vp-content] h1, main h1, h1");
+  const docTitleFallback = (document.title || "").split("|")[0]?.trim() || "";
+  const title = cleanHeadingText(h1El?.textContent) || docTitleFallback;
+
+  const contentEl = document.querySelector("[vp-content], .theme-hope-content, .vp-content, main article, main");
+  const headingEls = contentEl ? Array.from(contentEl.querySelectorAll("h2, h3")) : [];
+  const headings = headingEls
+    .map((el) => cleanHeadingText(el.textContent))
+    .filter(Boolean)
+    .slice(0, 20);
+
+  let visibleSec = "";
+  for (const el of headingEls) {
+    const rect = el.getBoundingClientRect();
+    if (rect.top <= 160) {
+      visibleSec = cleanHeadingText(el.textContent);
+    } else {
+      break;
+    }
+  }
+
+  const rawText = contentEl?.textContent?.replace(/\s+/g, " ").trim() || "";
+  currentPageTitle.value = title;
+  currentPageHeadings.value = headings;
+  currentVisibleSection.value = visibleSec;
+  currentPageExcerpt.value = rawText.slice(0, 3600);
+
+  if (isChapterPage.value && title) {
+    try {
+      localStorage.setItem(LAST_KEY, JSON.stringify({ path: route.path, title }));
+      window.dispatchEvent(new Event("study-progress-updated"));
+    } catch {
+      // 忽略
+    }
+  }
+}
+
 function syncCurrentPageContext() {
   if (typeof window === "undefined") return;
   nextTick(() => {
-    const h1 = document.querySelector(".theme-hope-content h1")?.textContent?.trim() || "";
-    const contentEl = document.querySelector(".theme-hope-content");
-    const rawText = contentEl?.textContent?.replace(/\s+/g, " ").trim() || "";
-    currentPageTitle.value = h1;
-    currentPageExcerpt.value = rawText.slice(0, 800);
-
-    if (isChapterPage.value && h1) {
-      try {
-        localStorage.setItem(LAST_KEY, JSON.stringify({ path: route.path, title: h1 }));
-        window.dispatchEvent(new Event("study-progress-updated"));
-      } catch {
-        // 忽略
-      }
-    }
+    capturePageContextNow();
+    setTimeout(capturePageContextNow, 150);
   });
 }
 
@@ -509,6 +543,10 @@ function executeLocalTool(name: string, args: Record<string, any>): any {
   return { error: `未知工具: ${name}` };
 }
 
+function askSummarizeCurrentPage() {
+  quickAsk(`请帮我结构化总结当前这一页《${currentPageTitle.value}》的核心内容与关键要点。`);
+}
+
 function askExplainCurrentPage() {
   quickAsk(`请用更生活化的大白话，重新帮我讲透当前这一页《${currentPageTitle.value}》最核心的知识点！`);
 }
@@ -525,6 +563,9 @@ function quickAsk(text: string) {
 async function handleSend() {
   const rawText = userInput.value.trim();
   if ((!rawText && !pendingImgB64.value) || isLoading.value) return;
+
+  // 发送前实时抓取一次页面正文与当前阅读小节，确保上下文永不过期
+  capturePageContextNow();
 
   const t0 = performance.now();
   const textToProcess = rawText || "请帮我分析这张图片的内容";
@@ -595,8 +636,14 @@ async function runRealBrowserLLM(
   targetMsg: MessageItem
 ) {
   const endpoint = apiConfig.baseUrl.replace(/\/+$/, "") + "/chat/completions";
-  const pageCtx = currentPageTitle.value
-    ? `\n\n【用户当前正在阅读的页面】《${currentPageTitle.value}》\n内容节选：${currentPageExcerpt.value}`
+  const outlineText = currentPageHeadings.value.length
+    ? `\n页面小节目录：${currentPageHeadings.value.join(" / ")}`
+    : "";
+  const visibleText = currentVisibleSection.value
+    ? `\n用户当前滚动停留的小节：${currentVisibleSection.value}`
+    : "";
+  const pageCtx = currentPageTitle.value || currentPageExcerpt.value
+    ? `\n\n【用户当前正在阅读的页面】\n页面标题：《${currentPageTitle.value || "当前页面"}》\n页面路径：${route.path}${visibleText}${outlineText}\n页面正文内容：${currentPageExcerpt.value}\n\n【重要规则】当用户发出未指定具体主题的简短指令（如「总结」「总结一下」「概括」「梳理重点」「讲讲」「出题」「举个例子」等）时，必须默认针对上面【用户当前正在阅读的页面】内容直接作答，不要反问用户要总结什么。`
     : "";
   const ragCtx = ragHits.length
     ? "\n\n【本教程 RAG 检索参考】\n" + ragHits.map((h, i) => `${i + 1}. 《${h.chunk.title}》：${h.chunk.summary}`).join("\n")
@@ -702,8 +749,20 @@ async function runLocalDemoEngine(
   statusText.value = "正在结合当前页面与教程知识库生成答复...";
   await new Promise((r) => setTimeout(r, 150));
 
+  const isSummaryIntent = /(总结|概括|梳理|重点|要点|提炼|大纲|复习|讲了啥|讲什么)/.test(query);
   let reply = "";
-  if (query.includes("考考我") && currentPageTitle.value) {
+  if (isSummaryIntent && (currentPageTitle.value || currentPageExcerpt.value)) {
+    const top = ragHits[0]?.chunk;
+    const outlineList = currentPageHeadings.value.length
+      ? currentPageHeadings.value.slice(0, 8).map((h, i) => `${i + 1}. ${h}`).join("\n")
+      : "";
+    const secLine = currentVisibleSection.value ? `（你当前浏览到：**${currentVisibleSection.value}**）` : "";
+    reply =
+      `帮你总结当前正在看的 **《${currentPageTitle.value || "本页内容"}》**${secLine}：\n\n` +
+      `📌 **核心主旨**：${top ? top.summary : currentPageExcerpt.value.slice(0, 180) + "..."}\n\n` +
+      (outlineList ? `🗂️ **本页知识结构**：\n${outlineList}\n\n` : "") +
+      `💡 如需更细致的逐段提炼或个性化答疑，可在右上角「⚙️ 模型」配置 API Key 开启真实大模型总结。`;
+  } else if (query.includes("考考我") && currentPageTitle.value) {
     const top = ragHits[0]?.chunk;
     reply =
       `针对你正在读的 **《${currentPageTitle.value}》**，来 2 道快问快答检验掌握度：\n\n` +
@@ -714,8 +773,8 @@ async function runLocalDemoEngine(
     const top = ragHits[0]?.chunk;
     reply =
       `用最简单的大白话帮你抓一下 **《${currentPageTitle.value}》** 的重点：\n\n` +
-      `📌 **核心一句话**：${top ? top.summary : currentPageExcerpt.value.slice(0, 140)}\n\n` +
-      `✅ **零基础学习建议**：先别死背代码语法，先看懂本章的图解/生活类比，再把对应的一个小案例跑通，最后把对应的小案例跑通、并通过阶段自测即可！`;
+      `📌 **核心一句话**：${top ? top.summary : currentPageExcerpt.value.slice(0, 160)}\n\n` +
+      `✅ **学习建议**：先看懂本章的图解和类比，再对照核心代码跑通最小案例，最后用阶段自测检验掌握度。`;
   } else if (imgName) {
     reply = `已收到图片 \`${imgName}\`！在「⚙️ 模型」填入支持多模态的 API Key（如通义千问 \`qwen-vl-plus\`）即可体验浏览器直连看图识字和报错截图排障。`;
   } else if (features.tools && (query.includes("Token") || query.includes("token") || query.includes("多少钱") || query.includes("估算"))) {
@@ -750,6 +809,9 @@ async function typewriterAppend(fullText: string, targetMsg: MessageItem) {
 }
 
 watch(() => route.path, syncCurrentPageContext);
+watch(isOpen, (opened) => {
+  if (opened) capturePageContextNow();
+});
 
 onMounted(() => {
   try {

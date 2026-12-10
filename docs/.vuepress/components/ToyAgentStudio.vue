@@ -3,7 +3,7 @@
     <!-- 顶部应用栏 -->
     <header class="st-header">
       <div class="st-head-left">
-        <a :href="resolveLink('/')" class="st-back-btn" title="返回主站">←<span class="hide-xs"> 返回主站</span></a>
+        <a :href="resolveLink('/')" class="st-back-btn" title="返回主站" @click.prevent="navigateTo('/')">←<span class="hide-xs"> 返回主站</span></a>
         <div class="st-brand">
           <span class="st-logo hide-xs">🧪</span>
           <strong class="hide-md">ToyAgent 场景实验室</strong>
@@ -98,7 +98,11 @@
         </nav>
 
         <div class="st-left-foot">
-          <a :href="resolveLink('/capstone/live-demo.html')" class="st-capstone-link">
+          <a
+            :href="resolveLink('/capstone/live-demo.html')"
+            class="st-capstone-link"
+            @click.prevent="navigateTo('/capstone/live-demo.html')"
+          >
             🚀 进入终章：企业级智能客服 →
           </a>
         </div>
@@ -483,7 +487,11 @@
               </ul>
             </section>
 
-            <a :href="resolveLink(currentScene.docPath)" class="st-deep-link">
+            <a
+              :href="resolveLink(currentScene.docPath)"
+              class="st-deep-link"
+              @click.prevent="navigateTo(currentScene.docPath)"
+            >
               📚 阅读配套系统教程：{{ currentScene.docLabel }} →
             </a>
           </div>
@@ -622,6 +630,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { withBase } from "vuepress/client";
 import { AGENT_SCENES, type AgentScene, type LabTraceStep } from "./agentLabData";
 import { AGENT_LAB_EXTRAS, type SceneLabExtra } from "./agentLabExtras";
@@ -725,8 +734,14 @@ const groupedScenes = computed(() => {
   return Array.from(map.entries()).map(([arc, items]) => ({ arc, items }));
 });
 
+const router = useRouter();
+
 function resolveLink(path: string): string {
   return withBase(path);
+}
+
+function navigateTo(path: string) {
+  router.push(path);
 }
 
 function clearSessionState() {
@@ -777,6 +792,7 @@ function selectScene(id: string) {
     if (window.location.hash !== newHash) {
       window.history.replaceState(null, "", newHash);
     }
+    window.dispatchEvent(new Event("pwa-route-updated"));
   }
 }
 

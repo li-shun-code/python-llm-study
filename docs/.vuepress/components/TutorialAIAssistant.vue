@@ -1,5 +1,5 @@
 <template>
-  <div class="ai-assistant-root">
+  <div v-if="!isStandaloneApp" class="ai-assistant-root">
     <!-- 底部简洁悬浮头像按钮：AI 助手（iPhone 16 Pro 安全区适配） -->
     <div v-if="!isOpen" class="ai-fab-bar">
       <button
@@ -232,6 +232,7 @@ const pendingImgName = ref<string | null>(null);
 
 const currentPageTitle = ref("");
 const currentPageExcerpt = ref("");
+const isStandaloneApp = computed(() => route.path.includes("/capstone/live-demo"));
 const isChapterPage = computed(() => /\/\d{2}-/.test(route.path));
 
 const features = reactive({

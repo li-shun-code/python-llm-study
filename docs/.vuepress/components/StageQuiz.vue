@@ -657,6 +657,51 @@ const QUIZ_BANK: Record<string, { title: string; questions: QuizQ[] }> = {
       },
     ],
   },
+  "vibe-1": {
+    title: "Vibe Coding（AI 编码实战）通关自测",
+    questions: [
+      {
+        question: "在规格驱动开发（SDD）中，为什么必须在 SPEC.md 里专门写一段“Non-Goals（明确不做什么）”？",
+        options: [
+          "用来凑文档字数",
+          "防止 AI 编码代理自作聪明扩大改动范围、顺手重构无关模块导致 Diff 失控",
+          "因为大模型只读 Non-Goals 这一段",
+        ],
+        answer: 1,
+        explain: "AI 编码代理在没有明确边界时非常容易过度发挥，写清 Non-Goals 是性价比最高的防乱改护栏。",
+      },
+      {
+        question: "“禁止读取或提交 .env 密钥文件”这类零容忍红线，最可靠的执行方式是？",
+        options: [
+          "只在聊天 Prompt 里反复提醒 AI 别碰 .env",
+          "配置确定性护栏（权限黑名单 Deny Rules / Sandbox 沙箱 / Git Pre-commit 扫描）由底层强制拦截",
+          "把 .env 改名成 .env2",
+        ],
+        answer: 1,
+        explain: "Prompt 和 AGENTS.md 属于非确定性软约束，模型长对话时可能遗忘；零容忍红线必须交给确定性工具 100% 强制执行。",
+      },
+      {
+        question: "什么是 AI 编码中极其危险的“Slopsquatting（幻觉包名投毒）”？",
+        options: [
+          "黑客抢注大模型经常编造出来的假依赖包名并植入恶意代码，等开发者盲目执行安装命令中招",
+          "AI 写的代码缩进不对齐",
+          "浏览器缓存占满硬盘",
+        ],
+        answer: 0,
+        explain: "USENIX Security 研究发现约 19.7% 的 AI 代码包含假包名且 43% 可稳定复现，安装陌生包前务必核验官网真实性。",
+      },
+      {
+        question: "AI 生成后端订单查询接口时，最容易漏写导致越权漏洞（IDOR）的检查是？",
+        options: [
+          "忘了写 HTTP GET 路由",
+          "只校验了“用户已登录（认证）”，却忘了校验“这条订单归属于当前用户（授权）”",
+          "忘了给接口加注释",
+        ],
+        answer: 1,
+        explain: "认证（你是谁）≠ 授权（你有没有权看这条数据），AI 极易漏掉数据归属校验，上线前必须逐接口复核。",
+      },
+    ],
+  },
 };
 
 const quizData = computed(() => QUIZ_BANK[props.stage] || QUIZ_BANK["1"]);

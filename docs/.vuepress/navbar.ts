@@ -30,8 +30,12 @@ export default navbar([
         ],
       },
       {
-        text: "综合实战与速查",
+        text: "综合实战与 AI 编码",
         children: [
+          {
+            text: "⚡ Vibe Coding：AI 编码实战课（全 6 讲）",
+            link: "/vibe-coding/00-overview",
+          },
           {
             text: "🚀 企业级智能客服实战（25~28）",
             link: "/capstone/live-demo",

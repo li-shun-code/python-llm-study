@@ -1,351 +1,503 @@
 <template>
-  <div class="cs-app">
-    <!-- 顶部栏：品牌 + 模型热切换 + 重置数据 -->
-    <header class="cs-topbar">
-      <div class="cs-brand">
-        <span class="cs-logo">🎧</span>
-        <div>
-          <div class="cs-title">企业级智能客服系统 v2.0 · 纯前端 JS 实时版</div>
-          <div class="cs-sub">
-            {{ apiCfg.apiKey ? `⚡ 直连真实模型：${apiCfg.model}` : "🎭 零 Key 本地 ReAct 闭环引擎（浏览器直跑，数据存本机）" }}
+  <div class="cs-shell">
+    <!-- 顶部独立应用导航栏 -->
+    <header class="cs-header">
+      <div class="cs-header-left">
+        <a :href="resolveLink('/')" class="cs-back-btn" title="返回课程首页">
+          ← 返回首页
+        </a>
+        <div class="cs-brand">
+          <div class="cs-brand-icon">🎧</div>
+          <div class="cs-brand-text">
+            <div class="cs-brand-title">智服 Desk · 企业级智能客服 v2.0</div>
+            <div class="cs-brand-status">
+              <span :class="['cs-status-dot', apiCfg.apiKey ? 'live' : 'local']"></span>
+              <span>{{ apiCfg.apiKey ? `直连 ${apiCfg.model}` : "零 Key 本地 ReAct 引擎" }}</span>
+            </div>
           </div>
         </div>
       </div>
-      <div class="cs-top-actions">
-        <button type="button" class="cs-btn-ghost" @click="showModelModal = !showModelModal">
-          ⚙️ 模型设置
+
+      <!-- 中央 4 大工作台切换器 -->
+      <nav class="cs-nav-pills">
+        <button
+          type="button"
+          :class="['cs-nav-pill', { active: activeTab === 'chat' }]"
+          @click="activeTab = 'chat'"
+        >
+          <span>💬</span>
+          <span>买家对话</span>
         </button>
-        <button type="button" class="cs-btn-ghost" @click="handleResetAll">
-          🔄 重置数据
+        <button
+          type="button"
+          :class="['cs-nav-pill', { active: activeTab === 'agent' }]"
+          @click="activeTab = 'agent'"
+        >
+          <span>🧑‍💼</span>
+          <span>坐席审批</span>
+          <span v-if="pendingCount > 0" class="cs-pill-badge">{{ pendingCount }}</span>
         </button>
+        <button
+          type="button"
+          :class="['cs-nav-pill', { active: activeTab === 'kb' }]"
+          @click="activeTab = 'kb'"
+        >
+          <span>📚</span>
+          <span>知识库</span>
+          <span class="cs-pill-count">{{ store.kb_docs.length }}</span>
+        </button>
+        <button
+          type="button"
+          :class="['cs-nav-pill', { active: activeTab === 'ops' }]"
+          @click="activeTab = 'ops'"
+        >
+          <span>📊</span>
+          <span>监控 Trace</span>
+          <span class="cs-pill-count">{{ store.audit_traces.length }}</span>
+        </button>
+      </nav>
+
+      <!-- 右侧操作区 -->
+      <div class="cs-header-right">
+        <button type="button" class="cs-tool-btn" @click="showModelModal = true">
+          ⚙️ 模型
+        </button>
+        <button type="button" class="cs-tool-btn" @click="handleResetAll">
+          🔄 重置
+        </button>
+        <a :href="resolveLink('/capstone/25-cs-overview-and-data.html')" class="cs-tool-btn cs-doc-link">
+          📖 源码教程
+        </a>
       </div>
     </header>
 
-    <!-- 模型热切换配置面板 -->
-    <div v-if="showModelModal" class="cs-model-panel">
-      <div class="cs-preset-row">
-        <span class="cs-label-b">快捷预设：</span>
-        <button type="button" class="cs-chip" @click="applyPreset('demo')">零 Key 本地引擎</button>
-        <button type="button" class="cs-chip" @click="applyPreset('deepseek')">DeepSeek</button>
-        <button type="button" class="cs-chip" @click="applyPreset('qwen')">通义千问</button>
-        <button type="button" class="cs-chip" @click="applyPreset('ollama')">Ollama 本地</button>
-      </div>
-      <div class="cs-model-grid">
-        <label>
-          <span>Base URL</span>
-          <input v-model="apiCfg.baseUrl" type="text" placeholder="https://api.deepseek.com/v1" />
-        </label>
-        <label>
-          <span>模型名称</span>
-          <input v-model="apiCfg.model" type="text" placeholder="deepseek-chat" />
-        </label>
-        <label>
-          <span>API Key（留空即用零 Key 本地引擎）</span>
-          <input v-model="apiCfg.apiKey" type="password" placeholder="sk-..." />
-        </label>
-      </div>
-      <div class="cs-model-foot">
-        <span class="cs-muted">配置与右下角 AI 助手自动同步，仅保存于你当前浏览器 localStorage。</span>
-        <button type="button" class="cs-btn-primary" @click="saveApiConfig">保存并生效</button>
+    <!-- 模型配置弹窗（居中浮层，不挤压主界面） -->
+    <div v-if="showModelModal" class="cs-modal-mask" @click.self="showModelModal = false">
+      <div class="cs-modal">
+        <div class="cs-modal-head">
+          <div>
+            <div class="cs-modal-title">⚙️ 模型与引擎热切换</div>
+            <div class="cs-modal-sub">留空 API Key 即可零成本运行本地完整 ReAct 工具闭环</div>
+          </div>
+          <button type="button" class="cs-close-btn" @click="showModelModal = false">✕</button>
+        </div>
+
+        <div class="cs-preset-row">
+          <button type="button" class="cs-chip" @click="applyPreset('demo')">🎭 零 Key 本地引擎</button>
+          <button type="button" class="cs-chip" @click="applyPreset('deepseek')">DeepSeek</button>
+          <button type="button" class="cs-chip" @click="applyPreset('qwen')">通义千问</button>
+          <button type="button" class="cs-chip" @click="applyPreset('ollama')">Ollama 本地</button>
+        </div>
+
+        <div class="cs-modal-form">
+          <label>
+            <span>API Base URL</span>
+            <input v-model="apiCfg.baseUrl" type="text" placeholder="https://api.deepseek.com/v1" />
+          </label>
+          <label>
+            <span>模型名称</span>
+            <input v-model="apiCfg.model" type="text" placeholder="deepseek-chat" />
+          </label>
+          <label>
+            <span>API Key（仅存当前浏览器 localStorage）</span>
+            <input v-model="apiCfg.apiKey" type="password" placeholder="留空即使用零 Key 本地引擎" />
+          </label>
+        </div>
+
+        <div class="cs-modal-foot">
+          <button type="button" class="cs-btn-ghost" @click="showModelModal = false">取消</button>
+          <button type="button" class="cs-btn-primary" @click="saveApiConfig">保存并立即生效</button>
+        </div>
       </div>
     </div>
 
-    <!-- 4 工作台切换导航（移动端横向顺滑滚动） -->
-    <nav class="cs-tabs">
-      <button type="button" :class="['cs-tab', { active: activeTab === 'chat' }]" @click="activeTab = 'chat'">
-        💬 买家对话端
-      </button>
-      <button type="button" :class="['cs-tab', { active: activeTab === 'agent' }]" @click="activeTab = 'agent'">
-        🧑‍💼 坐席与大额审批
-        <span v-if="pendingCount > 0" class="cs-badge-red">{{ pendingCount }}</span>
-      </button>
-      <button type="button" :class="['cs-tab', { active: activeTab === 'kb' }]" @click="activeTab = 'kb'">
-        📚 知识库热更新 ({{ store.kb_docs.length }})
-      </button>
-      <button type="button" :class="['cs-tab', { active: activeTab === 'ops' }]" @click="activeTab = 'ops'">
-        📊 监控与 Trace ({{ store.audit_traces.length }})
-      </button>
-    </nav>
+    <!-- ==================== 工作台 1：买家对话（三栏 SaaS 布局） ==================== -->
+    <main v-show="activeTab === 'chat'" class="cs-chat-workspace">
+      <!-- 左栏：会话列表 + 3步体验指引 -->
+      <aside class="cs-left-rail">
+        <button type="button" class="cs-new-chat-btn" @click="createNewSession">
+          ＋ 新建买家会话
+        </button>
 
-    <!-- ==================== Tab 1：买家对话端 ==================== -->
-    <section v-show="activeTab === 'chat'" class="cs-chat-layout">
-      <!-- 会话条 -->
-      <div class="cs-session-bar">
-        <div class="cs-session-list">
+        <div class="cs-rail-label">会话列表 ({{ store.sessions.length }})</div>
+        <div class="cs-session-stack">
           <button
             v-for="s in store.sessions"
             :key="s.session_id"
             type="button"
-            :class="['cs-sess-pill', { active: currentSessionId === s.session_id }]"
+            :class="['cs-sess-item', { active: currentSessionId === s.session_id }]"
             @click="currentSessionId = s.session_id"
           >
-            {{ s.title }}
+            <div class="cs-sess-name">{{ s.title }}</div>
+            <div class="cs-sess-meta">{{ getSessionMsgCount(s.session_id) }} 条消息 · {{ s.updated_at.slice(-8) }}</div>
           </button>
         </div>
-        <button type="button" class="cs-new-sess-btn" @click="createNewSession">+ 新会话</button>
-      </div>
 
-      <!-- 一键体验核心业务闭环快捷按钮 -->
-      <div class="cs-quick-row">
-        <button type="button" class="cs-quick-chip" @click="quickSend('帮我查一下订单 ORD-2026001 现在到哪了？')">
-          📦 查物流
-        </button>
-        <button type="button" class="cs-quick-chip" @click="quickSend('把订单 ORD-2026003 收货地址改成杭州市西湖区文三路 88 号')">
-          ✏️ 改地址
-        </button>
-        <button type="button" class="cs-quick-chip" @click="quickSend('订单 ORD-2026004 申请退货退款')">
-          ⚡ 小额秒退(¥159)
-        </button>
-        <button type="button" class="cs-quick-chip" @click="quickSend('我手机号 13800138000，订单 ORD-2026002 申请全额退款')">
-          🛡️ 脱敏+大额审批(¥399)
-        </button>
-        <button type="button" class="cs-quick-chip" @click="quickSend('耳机质保多久？电子发票能重开吗？')">
-          📚 查知识库
-        </button>
-        <button type="button" class="cs-quick-chip" @click="quickSend('太慢了我要投诉，立刻给我转人工客服！')">
-          🧑‍💼 转人工工单
-        </button>
-      </div>
+        <div class="cs-guide-card">
+          <div class="cs-guide-title">✨ 推荐 3 步必玩体验</div>
+          <ol class="cs-guide-steps">
+            <li>点右侧 <strong>查物流 / 改地址</strong>，看右侧订单库实时变更</li>
+            <li>点 <strong>大额审批(¥399)</strong>，切「坐席审批」亲自同意打款</li>
+            <li>去 <strong>知识库</strong> 改一条条款，回来提问验证秒级热更新</li>
+          </ol>
+        </div>
+      </aside>
 
-      <!-- 消息滚动区 -->
-      <div ref="chatListEl" class="cs-messages">
-        <div v-for="m in currentMessages" :key="m.id" :class="['cs-msg', m.role]">
-          <div v-if="m.image_name" class="cs-img-pill">📷 {{ m.image_name }}</div>
-          <div class="cs-bubble">{{ m.content }}</div>
-
-          <div v-if="m.sources && m.sources.length" class="cs-sources">
-            <span class="cs-muted">引用知识库：</span>
-            <span v-for="src in m.sources" :key="src.doc_id" class="cs-src-tag">
-              {{ src.title }} ({{ src.score }})
-            </span>
+      <!-- 中栏：主对话流 + 底部快捷场景与输入栏 -->
+      <section class="cs-chat-main">
+        <!-- 移动端紧凑会话栏 -->
+        <div class="cs-mobile-sessbar">
+          <div class="cs-mobile-sess-list">
+            <button
+              v-for="s in store.sessions"
+              :key="s.session_id"
+              type="button"
+              :class="['cs-sess-pill', { active: currentSessionId === s.session_id }]"
+              @click="currentSessionId = s.session_id"
+            >
+              {{ s.title }}
+            </button>
           </div>
+          <button type="button" class="cs-new-pill" @click="createNewSession">+ 新会话</button>
+        </div>
 
-          <div v-if="m.role === 'assistant' && m.trace" class="cs-msg-meta">
-            <details class="cs-trace-box">
-              <summary>
-                🔍 Trace · {{ m.trace.route }} · {{ m.trace.latency_ms }}ms
-                {{ m.trace.pii_masked ? "· 🛡️已脱敏" : "" }}
-              </summary>
-              <div class="cs-trace-body">
-                <div><strong>引擎：</strong>{{ m.trace.mode }}</div>
-                <div><strong>脱敏后问题：</strong>{{ m.trace.masked_query }}</div>
-                <div v-if="m.trace.kb_hits.length"><strong>RAG 命中：</strong>{{ m.trace.kb_hits.join("；") }}</div>
-                <div v-if="m.trace.tools_called.length">
-                  <strong>工具执行：</strong>
-                  <div v-for="(t, ti) in m.trace.tools_called" :key="ti" class="cs-tool-line">
-                    <code>{{ t.name }}({{ t.args }})</code> → {{ t.result }}
+        <div ref="chatListEl" class="cs-messages">
+          <div
+            v-for="m in currentMessages"
+            :key="m.id"
+            :class="['cs-msg-row', m.role]"
+          >
+            <div class="cs-msg-avatar">{{ m.role === "user" ? "🧑" : "🤖" }}</div>
+            <div class="cs-msg-col">
+              <div v-if="m.image_name" class="cs-img-pill">📷 {{ m.image_name }}</div>
+              <div class="cs-bubble" v-html="formatMessageHtml(m.content)"></div>
+
+              <div v-if="m.sources && m.sources.length" class="cs-sources">
+                <span class="cs-muted">📚 命中知识库：</span>
+                <span v-for="src in m.sources" :key="src.doc_id" class="cs-src-tag">
+                  {{ src.title }} · {{ src.score }}
+                </span>
+              </div>
+
+              <div v-if="m.role === 'assistant' && m.trace" class="cs-msg-meta">
+                <details class="cs-trace-box">
+                  <summary>
+                    🔍 Trace · {{ m.trace.route }} · {{ m.trace.latency_ms }}ms
+                    {{ m.trace.pii_masked ? " · 🛡️ 已脱敏" : "" }}
+                  </summary>
+                  <div class="cs-trace-body">
+                    <div><strong>引擎：</strong>{{ m.trace.mode }}</div>
+                    <div><strong>脱敏后问题：</strong>{{ m.trace.masked_query }}</div>
+                    <div v-if="m.trace.kb_hits.length"><strong>RAG 命中：</strong>{{ m.trace.kb_hits.join("；") }}</div>
+                    <div v-if="m.trace.tools_called.length">
+                      <strong>工具执行：</strong>
+                      <div v-for="(t, ti) in m.trace.tools_called" :key="ti" class="cs-tool-line">
+                        <code>{{ t.name }}({{ t.args }})</code> → {{ t.result }}
+                      </div>
+                    </div>
                   </div>
+                </details>
+                <div class="cs-fb-btns">
+                  <button type="button" :class="['cs-fb', { on: m.feedback === 1 }]" @click="setFeedback(m, 1)">👍</button>
+                  <button type="button" :class="['cs-fb', { on: m.feedback === -1 }]" @click="setFeedback(m, -1)">👎</button>
                 </div>
               </div>
-            </details>
-            <div class="cs-fb-btns">
-              <button
-                type="button"
-                :class="['cs-fb', { on: m.feedback === 1 }]"
-                @click="setFeedback(m, 1)"
-              >👍</button>
-              <button
-                type="button"
-                :class="['cs-fb', { on: m.feedback === -1 }]"
-                @click="setFeedback(m, -1)"
-              >👎</button>
+            </div>
+          </div>
+
+          <div v-if="isSending" class="cs-msg-row assistant">
+            <div class="cs-msg-avatar">🤖</div>
+            <div class="cs-typing-bubble">
+              <span class="cs-dot"></span><span class="cs-dot"></span><span class="cs-dot"></span>
+              <span class="cs-typing-text">智能客服正在思考并调用工具...</span>
             </div>
           </div>
         </div>
-        <div v-if="isSending" class="cs-loading">⚡ 智能客服正在思考并调用业务工具...</div>
-      </div>
 
-      <!-- 底部输入区 -->
-      <div class="cs-composer">
-        <div v-if="pendingImgName" class="cs-pending-img">
-          📷 已选图片：{{ pendingImgName }}
-          <button type="button" class="cs-x-btn" @click="clearImg">✕</button>
+        <!-- 底部场景快捷触发条 + 输入框 -->
+        <div class="cs-composer-wrap">
+          <div class="cs-quick-row">
+            <button type="button" class="cs-quick-chip" @click="quickSend('帮我查一下订单 ORD-2026001 现在到哪了？')">
+              📦 查物流
+            </button>
+            <button type="button" class="cs-quick-chip" @click="quickSend('把订单 ORD-2026003 收货地址改成杭州市西湖区文三路 88 号')">
+              ✏️ 改地址
+            </button>
+            <button type="button" class="cs-quick-chip" @click="quickSend('订单 ORD-2026004 申请退货退款')">
+              ⚡ 小额秒退(¥159)
+            </button>
+            <button type="button" class="cs-quick-chip highlight" @click="quickSend('我手机号 13800138000，订单 ORD-2026002 申请全额退款')">
+              🛡️ 脱敏+大额审批(¥399)
+            </button>
+            <button type="button" class="cs-quick-chip" @click="quickSend('耳机质保多久？电子发票能重开吗？')">
+              📚 查知识库
+            </button>
+            <button type="button" class="cs-quick-chip" @click="quickSend('太慢了我要投诉，立刻给我转人工客服！')">
+              🧑‍💼 转人工工单
+            </button>
+          </div>
+
+          <div v-if="pendingImgName" class="cs-pending-img">
+            📷 已选图片：{{ pendingImgName }}
+            <button type="button" class="cs-x-btn" @click="clearImg">✕</button>
+          </div>
+
+          <div class="cs-input-box">
+            <label class="cs-upload-btn" title="上传商品破损或截图">
+              📷
+              <input type="file" accept="image/*" style="display:none" @change="onPickImage" />
+            </label>
+            <input
+              v-model="chatInput"
+              type="text"
+              class="cs-input"
+              placeholder="输入订单号、售后问题，或点上方场景按钮一键体验..."
+              :disabled="isSending"
+              @keydown.enter="handleSend"
+            />
+            <button type="button" class="cs-send-btn" :disabled="isSending" @click="handleSend">
+              {{ isSending ? "处理中" : "发送" }}
+            </button>
+          </div>
         </div>
-        <div class="cs-input-row">
-          <label class="cs-upload-btn" title="上传商品破损或截图">
-            📷
-            <input type="file" accept="image/*" style="display:none" @change="onPickImage" />
-          </label>
-          <input
-            v-model="chatInput"
-            type="text"
-            class="cs-input"
-            placeholder="输入订单号、售后问题，或点上方快捷按钮体验..."
-            :disabled="isSending"
-            @keydown.enter="handleSend"
-          />
-          <button type="button" class="cs-send-btn" :disabled="isSending" @click="handleSend">
-            {{ isSending ? "处理中" : "发送" }}
+      </section>
+
+      <!-- 右栏：实时订单快照 & 待办提醒（桌面端宽屏显示） -->
+      <aside class="cs-right-rail">
+        <div v-if="pendingCount > 0" class="cs-alert-banner" @click="activeTab = 'agent'">
+          <div>
+            <div class="cs-alert-title">🔔 有 {{ pendingCount }} 条待人工处理</div>
+            <div class="cs-alert-sub">大额退款审批或人工工单待确认</div>
+          </div>
+          <span class="cs-alert-go">去处理 →</span>
+        </div>
+
+        <div class="cs-rail-label">实时订单库（点击快速查询）</div>
+        <div class="cs-order-cards">
+          <button
+            v-for="o in store.orders"
+            :key="o.order_id"
+            type="button"
+            class="cs-order-mini"
+            @click="quickSend(`帮我查一下订单 ${o.order_id} 的最新状态和收货地址`)"
+          >
+            <div class="cs-order-mini-top">
+              <code>{{ o.order_id }}</code>
+              <span class="cs-order-price">¥{{ o.amount }}</span>
+            </div>
+            <div class="cs-order-prod">{{ o.product }}</div>
+            <div class="cs-order-foot">
+              <span :class="['cs-st-pill', getOrderPillClass(o.status)]">{{ o.status }}</span>
+            </div>
+            <div class="cs-order-addr">📍 {{ o.shipping_address }}</div>
           </button>
         </div>
-      </div>
-    </section>
+      </aside>
+    </main>
 
-    <!-- ==================== Tab 2：人工坐席与大额审批台 ==================== -->
-    <section v-show="activeTab === 'agent'" class="cs-pane">
-      <div class="cs-section">
-        <h4 class="cs-sec-title">🛡️ 大额退款人工审批（Human-in-the-Loop · 超过 ¥200 自动拦截）</h4>
-        <div v-if="!store.refund_approvals.length" class="cs-empty">
-          暂无大额退款审批单。去「买家对话端」点 <strong>🛡️ 脱敏+大额审批(¥399)</strong> 即可触发一条！
+    <!-- ==================== 工作台 2：人工坐席与大额审批台 ==================== -->
+    <main v-show="activeTab === 'agent'" class="cs-page-scroll">
+      <div class="cs-container">
+        <div class="cs-two-col">
+          <div class="cs-panel">
+            <div class="cs-panel-head">
+              <h3>🛡️ 大额退款人工审批（> ¥200 自动拦截）</h3>
+              <span class="cs-pill-count">{{ store.refund_approvals.length }} 条</span>
+            </div>
+            <div v-if="!store.refund_approvals.length" class="cs-empty">
+              暂无大额退款审批单。去「买家对话」点击 <strong>🛡️ 脱敏+大额审批(¥399)</strong> 即可实时触发！
+            </div>
+            <div v-else class="cs-card-list">
+              <div v-for="apv in store.refund_approvals" :key="apv.approval_id" class="cs-item-card">
+                <div class="cs-item-head">
+                  <strong>{{ apv.approval_id }} · 订单 {{ apv.order_id }}（¥{{ apv.amount }}）</strong>
+                  <span :class="['cs-status', 'st-' + apv.status]">
+                    {{ apv.status === "pending" ? "待审批" : apv.status === "approved" ? "已同意退款" : "已驳回" }}
+                  </span>
+                </div>
+                <div class="cs-item-desc">原因：{{ apv.reason }} · {{ apv.created_at }}</div>
+                <div v-if="apv.status === 'pending'" class="cs-item-actions">
+                  <button type="button" class="cs-btn-ok" @click="decideRefund(apv, 'approved')">✅ 同意退款</button>
+                  <button type="button" class="cs-btn-no" @click="decideRefund(apv, 'rejected')">❌ 驳回申请</button>
+                </div>
+                <div v-else class="cs-muted">审批备注：{{ apv.reviewer_note }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="cs-panel">
+            <div class="cs-panel-head">
+              <h3>🧑‍💼 人工坐席工单（含 AI 交接摘要）</h3>
+              <span class="cs-pill-count">{{ store.human_tickets.length }} 条</span>
+            </div>
+            <div v-if="!store.human_tickets.length" class="cs-empty">
+              暂无人工转接工单。在对话中发送「我要投诉转人工」即可自动生成工单与 AI 交接摘要。
+            </div>
+            <div v-else class="cs-card-list">
+              <div v-for="tk in store.human_tickets" :key="tk.ticket_id" class="cs-item-card">
+                <div class="cs-item-head">
+                  <strong>{{ tk.ticket_id }} · 情绪：{{ tk.sentiment }}</strong>
+                  <span :class="['cs-status', tk.status === 'open' ? 'st-pending' : 'st-approved']">
+                    {{ tk.status === "open" ? "待跟进" : "已结单" }}
+                  </span>
+                </div>
+                <div class="cs-ai-summary">{{ tk.ai_summary }}</div>
+                <div v-if="tk.status === 'open'" class="cs-item-actions">
+                  <button type="button" class="cs-btn-ok" @click="closeTicket(tk)">✅ 坐席已致电处理并结单</button>
+                </div>
+                <div v-else class="cs-muted">处理记录：{{ tk.agent_note }}</div>
+              </div>
+            </div>
+          </div>
         </div>
-        <div v-else class="cs-card-list">
-          <div v-for="apv in store.refund_approvals" :key="apv.approval_id" class="cs-item-card">
+
+        <div class="cs-panel">
+          <div class="cs-panel-head">
+            <h3>📦 实时订单数据库（与买家对话、审批状态实时同步）</h3>
+          </div>
+          <div class="cs-table-wrap">
+            <table class="cs-table">
+              <thead>
+                <tr>
+                  <th>订单号</th>
+                  <th>商品名称</th>
+                  <th>实付金额</th>
+                  <th>实时状态</th>
+                  <th>收货地址</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="o in store.orders" :key="o.order_id">
+                  <td><code>{{ o.order_id }}</code></td>
+                  <td><strong>{{ o.product }}</strong></td>
+                  <td>¥{{ o.amount }}</td>
+                  <td><span :class="['cs-st-pill', getOrderPillClass(o.status)]">{{ o.status }}</span></td>
+                  <td>{{ o.shipping_address }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== 工作台 3：知识库在线管理（热更新） ==================== -->
+    <main v-show="activeTab === 'kb'" class="cs-page-scroll">
+      <div class="cs-container">
+        <div class="cs-panel">
+          <div class="cs-panel-head">
+            <h3>{{ editingDocId ? `✏️ 编辑知识库条款 (${editingDocId})` : "➕ 新增知识库条款（保存即秒级热更新生效）" }}</h3>
+          </div>
+          <div class="cs-kb-form">
+            <div class="cs-kb-row">
+              <input v-model="kbForm.title" type="text" class="cs-form-input" placeholder="条款标题（如：春节发货与运费说明）" />
+              <select v-model="kbForm.category" class="cs-select">
+                <option value="售后政策">售后政策</option>
+                <option value="物流时效">物流时效</option>
+                <option value="质保维修">质保维修</option>
+                <option value="财务开票">财务开票</option>
+                <option value="活动优惠">活动优惠</option>
+              </select>
+            </div>
+            <textarea
+              v-model="kbForm.content"
+              rows="3"
+              class="cs-textarea"
+              placeholder="填写详细规则正文（修改保存后，切回「买家对话」提问即可立刻命中最新内容！）"
+            ></textarea>
+            <div class="cs-item-actions">
+              <button type="button" class="cs-btn-primary" @click="saveKbDoc">
+                {{ editingDocId ? "💾 保存修改（立即生效）" : "➕ 添加到知识库" }}
+              </button>
+              <button v-if="editingDocId" type="button" class="cs-btn-ghost" @click="cancelEditKb">取消编辑</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="cs-kb-grid">
+          <div v-for="doc in store.kb_docs" :key="doc.doc_id" class="cs-item-card">
             <div class="cs-item-head">
-              <strong>{{ apv.approval_id }} · 订单 {{ apv.order_id }}（¥{{ apv.amount }}）</strong>
-              <span :class="['cs-status', 'st-' + apv.status]">
-                {{ apv.status === "pending" ? "待审批" : apv.status === "approved" ? "已同意退款" : "已驳回" }}
-              </span>
+              <strong>{{ doc.title }}</strong>
+              <span class="cs-cat-tag">{{ doc.category }}</span>
             </div>
-            <div class="cs-item-desc">申请原因：{{ apv.reason }} · {{ apv.created_at }}</div>
-            <div v-if="apv.status === 'pending'" class="cs-item-actions">
-              <button type="button" class="cs-btn-ok" @click="decideRefund(apv, 'approved')">✅ 同意退款</button>
-              <button type="button" class="cs-btn-no" @click="decideRefund(apv, 'rejected')">❌ 驳回申请</button>
-            </div>
-            <div v-else class="cs-muted">审批备注：{{ apv.reviewer_note }}</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="cs-section">
-        <h4 class="cs-sec-title">🧑‍💼 人工坐席工单（附 AI 自动交接摘要）</h4>
-        <div v-if="!store.human_tickets.length" class="cs-empty">
-          暂无人工转接工单。在对话中发送「我要投诉转人工」即可自动生成工单与 AI 交接摘要。
-        </div>
-        <div v-else class="cs-card-list">
-          <div v-for="tk in store.human_tickets" :key="tk.ticket_id" class="cs-item-card">
-            <div class="cs-item-head">
-              <strong>{{ tk.ticket_id }} · 情绪：{{ tk.sentiment }}</strong>
-              <span :class="['cs-status', tk.status === 'open' ? 'st-pending' : 'st-approved']">
-                {{ tk.status === "open" ? "待跟进" : "已结单" }}
-              </span>
-            </div>
-            <div class="cs-ai-summary">{{ tk.ai_summary }}</div>
-            <div v-if="tk.status === 'open'" class="cs-item-actions">
-              <button type="button" class="cs-btn-ok" @click="closeTicket(tk)">✅ 坐席已致电处理并结单</button>
-            </div>
-            <div v-else class="cs-muted">处理记录：{{ tk.agent_note }}</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="cs-section">
-        <h4 class="cs-sec-title">📦 实时订单数据库（对话查单 / 改址 / 退款实时联动）</h4>
-        <div class="cs-table-wrap">
-          <table class="cs-table">
-            <thead>
-              <tr>
-                <th>订单号</th>
-                <th>商品</th>
-                <th>金额</th>
-                <th>实时状态</th>
-                <th>收货地址</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="o in store.orders" :key="o.order_id">
-                <td><code>{{ o.order_id }}</code></td>
-                <td>{{ o.product }}</td>
-                <td>¥{{ o.amount }}</td>
-                <td><span class="cs-order-st">{{ o.status }}</span></td>
-                <td>{{ o.shipping_address }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== Tab 3：知识库在线管理（热更新） ==================== -->
-    <section v-show="activeTab === 'kb'" class="cs-pane">
-      <div class="cs-kb-form">
-        <h4 class="cs-sec-title">{{ editingDocId ? `✏️ 编辑文档 (${editingDocId})` : "➕ 新增知识库条款（保存即热更新生效）" }}</h4>
-        <div class="cs-kb-row">
-          <input v-model="kbForm.title" type="text" class="cs-input" placeholder="条款标题（如：春节发货与运费说明）" />
-          <select v-model="kbForm.category" class="cs-select">
-            <option value="售后政策">售后政策</option>
-            <option value="物流时效">物流时效</option>
-            <option value="质保维修">质保维修</option>
-            <option value="财务开票">财务开票</option>
-            <option value="活动优惠">活动优惠</option>
-          </select>
-        </div>
-        <textarea
-          v-model="kbForm.content"
-          rows="3"
-          class="cs-textarea"
-          placeholder="填写详细规则正文（修改保存后，切回「买家对话端」提问即可立刻命中最新内容！）"
-        ></textarea>
-        <div class="cs-item-actions">
-          <button type="button" class="cs-btn-primary" @click="saveKbDoc">
-            {{ editingDocId ? "💾 保存修改（热更新）" : "➕ 添加到知识库" }}
-          </button>
-          <button v-if="editingDocId" type="button" class="cs-btn-ghost" @click="cancelEditKb">取消编辑</button>
-        </div>
-      </div>
-
-      <div class="cs-card-list">
-        <div v-for="doc in store.kb_docs" :key="doc.doc_id" class="cs-item-card">
-          <div class="cs-item-head">
-            <strong>{{ doc.title }}</strong>
-            <span class="cs-cat-tag">{{ doc.category }}</span>
-          </div>
-          <div class="cs-item-desc">{{ doc.content }}</div>
-          <div class="cs-item-actions">
-            <button type="button" class="cs-btn-ghost" @click="startEditKb(doc)">✏️ 编辑</button>
-            <button type="button" class="cs-btn-no" @click="deleteKbDoc(doc.doc_id)">🗑️ 删除</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== Tab 4：监控大盘与全链路审计 Trace ==================== -->
-    <section v-show="activeTab === 'ops'" class="cs-pane">
-      <div class="cs-kpi-grid">
-        <div class="cs-kpi">
-          <div class="cs-kpi-num">{{ store.audit_traces.length }}</div>
-          <div class="cs-kpi-label">总审计请求</div>
-        </div>
-        <div class="cs-kpi">
-          <div class="cs-kpi-num">{{ totalToolCalls }}</div>
-          <div class="cs-kpi-label">工具闭环调用</div>
-        </div>
-        <div class="cs-kpi">
-          <div class="cs-kpi-num">{{ piiMaskedCount }}</div>
-          <div class="cs-kpi-label">PII 隐私脱敏拦截</div>
-        </div>
-        <div class="cs-kpi">
-          <div class="cs-kpi-num">{{ avgLatencyMs }}ms</div>
-          <div class="cs-kpi-label">平均响应耗时</div>
-        </div>
-      </div>
-
-      <div class="cs-section">
-        <h4 class="cs-sec-title">🔍 全链路审计日志（Audit Traces）</h4>
-        <div v-if="!store.audit_traces.length" class="cs-empty">
-          还没有请求记录。去「买家对话端」聊两句，这里会自动记录每一次脱敏、RAG 命中和工具调用链路！
-        </div>
-        <div v-else class="cs-card-list">
-          <div v-for="tr in store.audit_traces" :key="tr.trace_id" class="cs-item-card">
-            <div class="cs-item-head">
-              <strong>{{ tr.trace_id }} · {{ tr.route }}</strong>
-              <span class="cs-muted">{{ tr.latency_ms }}ms · {{ tr.created_at }}</span>
-            </div>
-            <div class="cs-item-desc">
-              提问（脱敏后）：{{ tr.masked_query }}
-              <span v-if="tr.pii_masked" class="cs-pii-badge">🛡️ PII 已打码</span>
-            </div>
-            <div v-if="tr.tools_called.length" class="cs-tool-line">
-              工具：{{ tr.tools_called.map((t) => `${t.name}(${t.args})`).join(" → ") }}
+            <div class="cs-item-desc">{{ doc.content }}</div>
+            <div class="cs-kb-foot">
+              <span class="cs-muted">{{ doc.doc_id }} · 更新于 {{ doc.updated_at }}</span>
+              <div class="cs-item-actions">
+                <button type="button" class="cs-btn-ghost sm" @click="startEditKb(doc)">✏️ 编辑</button>
+                <button type="button" class="cs-btn-no sm" @click="deleteKbDoc(doc.doc_id)">🗑️ 删除</button>
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </section>
+    </main>
+
+    <!-- ==================== 工作台 4：监控大盘与全链路 Trace ==================== -->
+    <main v-show="activeTab === 'ops'" class="cs-page-scroll">
+      <div class="cs-container">
+        <div class="cs-kpi-grid">
+          <div class="cs-kpi">
+            <div class="cs-kpi-icon blue">📈</div>
+            <div>
+              <div class="cs-kpi-num">{{ store.audit_traces.length }}</div>
+              <div class="cs-kpi-label">总审计请求</div>
+            </div>
+          </div>
+          <div class="cs-kpi">
+            <div class="cs-kpi-icon green">🛠️</div>
+            <div>
+              <div class="cs-kpi-num">{{ totalToolCalls }}</div>
+              <div class="cs-kpi-label">工具闭环调用</div>
+            </div>
+          </div>
+          <div class="cs-kpi">
+            <div class="cs-kpi-icon amber">🛡️</div>
+            <div>
+              <div class="cs-kpi-num">{{ piiMaskedCount }}</div>
+              <div class="cs-kpi-label">PII 隐私脱敏</div>
+            </div>
+          </div>
+          <div class="cs-kpi">
+            <div class="cs-kpi-icon purple">⚡</div>
+            <div>
+              <div class="cs-kpi-num">{{ avgLatencyMs }}ms</div>
+              <div class="cs-kpi-label">平均响应耗时</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="cs-panel">
+          <div class="cs-panel-head">
+            <h3>🔍 全链路审计日志（Audit Traces）</h3>
+          </div>
+          <div v-if="!store.audit_traces.length" class="cs-empty">
+            还没有请求记录。去「买家对话」聊两句，这里会自动记录每一次脱敏、RAG 命中和工具调用链路！
+          </div>
+          <div v-else class="cs-card-list">
+            <div v-for="tr in store.audit_traces" :key="tr.trace_id" class="cs-item-card">
+              <div class="cs-item-head">
+                <strong>{{ tr.trace_id }} · {{ tr.route }}</strong>
+                <span class="cs-muted">{{ tr.latency_ms }}ms · {{ tr.created_at }}</span>
+              </div>
+              <div class="cs-item-desc">
+                提问（脱敏后）：{{ tr.masked_query }}
+                <span v-if="tr.pii_masked" class="cs-pii-badge">🛡️ PII 已打码</span>
+              </div>
+              <div v-if="tr.tools_called.length" class="cs-tool-line">
+                工具链路：{{ tr.tools_called.map((t) => `${t.name}(${t.args})`).join(" → ") }}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from "vue";
+import { withBase } from "vuepress/client";
 import {
   createInitialStore,
   loadStore,
@@ -407,11 +559,36 @@ const avgLatencyMs = computed(() => {
   return Math.round(arr.reduce((acc, t) => acc + t.latency_ms, 0) / arr.length);
 });
 
+function resolveLink(path: string): string {
+  return withBase(path);
+}
+
+function getSessionMsgCount(sessionId: string): number {
+  return store.value.messages.filter((m) => m.session_id === sessionId).length;
+}
+
+function getOrderPillClass(status: string): string {
+  if (status.includes("已退款") || status.includes("签收")) return "ok";
+  if (status.includes("审批") || status.includes("驳回")) return "warn";
+  return "info";
+}
+
+function formatMessageHtml(text: string): string {
+  const escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return escaped
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\n/g, "<br>");
+}
+
 function scrollChatBottom(force = false) {
   nextTick(() => {
     const el = chatListEl.value;
     if (!el) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     if (force || nearBottom) {
       el.scrollTop = el.scrollHeight;
     }
@@ -451,7 +628,7 @@ function createNewSession() {
   const idx = store.value.sessions.length + 1;
   store.value.sessions.push({
     session_id: id,
-    title: `会话 #${idx}`,
+    title: `买家会话 #${idx}`,
     updated_at: new Date().toLocaleString("zh-CN", { hour12: false }),
   });
   currentSessionId.value = id;
@@ -478,6 +655,7 @@ function clearImg() {
 }
 
 function quickSend(text: string) {
+  activeTab.value = "chat";
   chatInput.value = text;
   handleSend();
 }
@@ -632,35 +810,712 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.cs-app {
-  margin: 16px 0 28px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 16px;
-  overflow: hidden;
-  box-shadow: 0 4px 24px rgba(15, 23, 42, 0.04);
+.cs-shell {
+  width: 100vw;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #f8fafc;
   color: #0f172a;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
 }
 
-.cs-topbar {
+/* 顶部独立 SaaS 应用栏 */
+.cs-header {
+  height: 60px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 18px;
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
+  z-index: 20;
+}
+
+.cs-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.cs-back-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569 !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none !important;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.cs-back-btn:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8 !important;
+}
+
+.cs-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.cs-brand-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2563eb, #3b82f6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
+}
+.cs-brand-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.cs-brand-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #64748b;
+}
+.cs-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.cs-status-dot.local { background: #10b981; }
+.cs-status-dot.live { background: #2563eb; }
+
+/* 居中分段式工作台导航 */
+.cs-nav-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #f1f5f9;
+}
+.cs-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 13px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.cs-nav-pill:hover { color: #0f172a; }
+.cs-nav-pill.active {
+  background: #ffffff;
+  color: #2563eb;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+.cs-pill-badge {
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.cs-pill-count {
+  font-size: 11px;
+  color: #64748b;
+  background: #e2e8f0;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.cs-nav-pill.active .cs-pill-count {
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.cs-header-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.cs-tool-btn {
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155 !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none !important;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.cs-tool-btn:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+.cs-doc-link {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8 !important;
+}
+
+/* 模型配置弹窗 */
+.cs-modal-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 100;
+}
+.cs-modal {
+  width: 480px;
+  max-width: 100%;
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.cs-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.cs-modal-title { font-size: 16px; font-weight: 700; color: #0f172a; }
+.cs-modal-sub { font-size: 12.5px; color: #64748b; margin-top: 2px; }
+.cs-close-btn {
+  border: none;
+  background: #f1f5f9;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: #475569;
+  font-weight: 700;
+}
+.cs-preset-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.cs-chip {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cs-chip:hover { border-color: #2563eb; color: #1d4ed8; background: #eff6ff; }
+.cs-modal-form { display: flex; flex-direction: column; gap: 10px; }
+.cs-modal-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: #334155; }
+.cs-modal-form input {
+  padding: 9px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  font-size: 14px;
+  outline: none;
+}
+.cs-modal-form input:focus { border-color: #2563eb; }
+.cs-modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* 工作台 1：三栏全屏布局 */
+.cs-chat-workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 250px 1fr 296px;
+  overflow: hidden;
+}
+
+.cs-left-rail {
+  background: #fafbfc;
+  border-right: 1px solid #e5e7eb;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+.cs-new-chat-btn {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cs-new-chat-btn:hover { background: #dbeafe; }
+
+.cs-rail-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.02em;
+}
+.cs-session-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  overflow-y: auto;
+}
+.cs-sess-item {
+  text-align: left;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cs-sess-item:hover { background: #f1f5f9; }
+.cs-sess-item.active {
+  background: #ffffff;
+  border-color: #dbeafe;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.06);
+}
+.cs-sess-name { font-size: 13px; font-weight: 600; color: #0f172a; }
+.cs-sess-item.active .cs-sess-name { color: #1d4ed8; }
+.cs-sess-meta { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+
+.cs-guide-card {
+  padding: 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+.cs-guide-title { font-size: 12.5px; font-weight: 700; color: #0f172a; margin-bottom: 6px; }
+.cs-guide-steps {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+  color: #475569;
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* 中央聊天流 */
+.cs-chat-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #ffffff;
+}
+.cs-mobile-sessbar { display: none; }
+
+.cs-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.cs-msg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 82%;
+}
+.cs-msg-row.user {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+.cs-msg-row.assistant {
+  align-self: flex-start;
+}
+.cs-msg-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+.cs-msg-row.user .cs-msg-avatar { background: #dbeafe; }
+.cs-msg-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cs-msg-row.user .cs-msg-col { align-items: flex-end; }
+.cs-img-pill {
+  font-size: 11.5px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  padding: 3px 9px;
+  border-radius: 6px;
+  margin-bottom: 5px;
+}
+.cs-bubble {
+  padding: 11px 15px;
+  border-radius: 15px;
+  font-size: 14px;
+  line-height: 1.68;
+  word-break: break-word;
+}
+.cs-msg-row.user .cs-bubble {
+  background: #2563eb;
+  color: #ffffff;
+  border-top-right-radius: 4px;
+  box-shadow: 0 3px 12px rgba(37, 99, 235, 0.18);
+}
+.cs-msg-row.assistant .cs-bubble {
+  background: #f8fafc;
+  color: #0f172a;
+  border: 1px solid #e2e8f0;
+  border-top-left-radius: 4px;
+}
+.cs-bubble :deep(code) {
+  background: rgba(15, 23, 42, 0.06);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 12.5px;
+}
+.cs-msg-row.user .cs-bubble :deep(code) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.cs-sources { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; align-items: center; font-size: 11.5px; }
+.cs-src-tag { background: #eff6ff; color: #1d4ed8; padding: 2px 9px; border-radius: 999px; font-weight: 500; }
+
+.cs-msg-meta { display: flex; align-items: flex-start; gap: 8px; margin-top: 7px; width: 100%; }
+.cs-trace-box {
+  flex: 1;
+  font-size: 11.5px;
+  color: #475569;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 6px 10px;
+}
+.cs-trace-box summary { cursor: pointer; font-weight: 600; }
+.cs-trace-body { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; line-height: 1.5; }
+.cs-tool-line { font-size: 11.5px; background: #f8fafc; padding: 5px 8px; border-radius: 6px; margin-top: 3px; word-break: break-all; }
+
+.cs-fb-btns { display: flex; gap: 4px; }
+.cs-fb {
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  border-radius: 7px;
+  padding: 4px 8px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.cs-fb.on { background: #eff6ff; border-color: #2563eb; }
+
+.cs-typing-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 12.5px;
+  color: #2563eb;
+}
+.cs-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2563eb;
+  animation: cs-bounce 1.2s infinite ease-in-out;
+}
+.cs-dot:nth-child(2) { animation-delay: 0.2s; }
+.cs-dot:nth-child(3) { animation-delay: 0.4s; }
+.cs-typing-text { margin-left: 4px; }
+@keyframes cs-bounce {
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+  40% { opacity: 1; transform: scale(1.1); }
+}
+
+/* 底部输入区 */
+.cs-composer-wrap {
+  padding: 10px 20px calc(14px + env(safe-area-inset-bottom));
+  border-top: 1px solid #f1f5f9;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.cs-quick-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+.cs-quick-chip {
+  white-space: nowrap;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cs-quick-chip:hover { border-color: #93c5fd; background: #eff6ff; color: #1d4ed8; }
+.cs-quick-chip.highlight {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.cs-pending-img {
+  font-size: 12px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  padding: 4px 10px;
+  border-radius: 7px;
+  width: fit-content;
+}
+.cs-x-btn { border: none; background: transparent; color: #ef4444; font-weight: 700; cursor: pointer; margin-left: 6px; }
+
+.cs-input-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 14px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+}
+.cs-input-box:focus-within { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08); }
+.cs-upload-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 17px;
+  flex-shrink: 0;
+}
+.cs-upload-btn:hover { background: #eff6ff; }
+.cs-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: #0f172a;
+  font-size: 15px;
+  outline: none;
+  min-width: 0;
+}
+.cs-send-btn {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: none;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.cs-send-btn:hover { background: #1d4ed8; }
+.cs-send-btn:disabled { opacity: 0.6; }
+
+/* 右栏：实时订单快照 */
+.cs-right-rail {
+  background: #fafbfc;
+  border-left: 1px solid #e5e7eb;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+.cs-alert-banner {
+  padding: 11px 12px;
+  border-radius: 11px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+.cs-alert-title { font-size: 12.5px; font-weight: 700; color: #b91c1c; }
+.cs-alert-sub { font-size: 11px; color: #dc2626; margin-top: 2px; }
+.cs-alert-go { font-size: 12px; font-weight: 700; color: #b91c1c; white-space: nowrap; }
+
+.cs-order-cards { display: flex; flex-direction: column; gap: 9px; }
+.cs-order-mini {
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 11px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+.cs-order-mini:hover {
+  border-color: #93c5fd;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.06);
+}
+.cs-order-mini-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+.cs-order-mini-top code { color: #1d4ed8; font-weight: 700; }
+.cs-order-price { font-weight: 700; color: #0f172a; }
+.cs-order-prod { font-size: 12.5px; font-weight: 600; color: #334155; }
+.cs-order-addr { font-size: 11px; color: #64748b; line-height: 1.4; }
+
+.cs-st-pill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.cs-st-pill.info { background: #eff6ff; color: #1d4ed8; }
+.cs-st-pill.ok { background: #ecfdf5; color: #047857; }
+.cs-st-pill.warn { background: #fef3c7; color: #b45309; }
+
+/* 工作台 2 / 3 / 4：全屏居中容器 */
+.cs-page-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 24px 40px;
+}
+.cs-container {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.cs-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.cs-panel {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.02);
+}
+.cs-panel-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 14px 16px;
-  border-bottom: 1px solid #f1f5f9;
-  background: #ffffff;
+  gap: 8px;
 }
-.cs-brand { display: flex; align-items: center; gap: 10px; }
-.cs-logo { font-size: 22px; }
-.cs-title { font-size: 15px; font-weight: 700; color: #0f172a; }
-.cs-sub { font-size: 12px; color: #2563eb; margin-top: 2px; }
-.cs-top-actions { display: flex; gap: 8px; }
+.cs-panel-head h3 {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
 
+.cs-empty {
+  padding: 22px 16px;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+}
+.cs-card-list { display: flex; flex-direction: column; gap: 10px; }
+.cs-kb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+.cs-item-card {
+  padding: 14px 15px;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.cs-item-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13.5px; }
+.cs-item-desc { font-size: 13px; color: #475569; line-height: 1.6; }
+.cs-ai-summary { font-size: 12.5px; color: #1e3a8a; background: #eff6ff; padding: 9px 11px; border-radius: 9px; line-height: 1.55; }
+.cs-item-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cs-kb-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.cs-status { font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+.st-pending { background: #fef3c7; color: #b45309; }
+.st-approved { background: #d1fae5; color: #047857; }
+.st-rejected { background: #fee2e2; color: #b91c1c; }
+
+.cs-btn-primary {
+  padding: 8px 16px;
+  border-radius: 9px;
+  border: none;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
 .cs-btn-ghost {
-  padding: 6px 12px;
-  min-height: 36px;
+  padding: 7px 13px;
   border-radius: 9px;
   border: 1px solid #e2e8f0;
   background: #ffffff;
@@ -669,277 +1524,8 @@ onMounted(() => {
   font-weight: 600;
   cursor: pointer;
 }
-.cs-btn-primary {
-  padding: 8px 16px;
-  min-height: 38px;
-  border-radius: 9px;
-  border: none;
-  background: #2563eb;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cs-model-panel {
-  padding: 14px 16px;
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.cs-preset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.cs-label-b { font-size: 12.5px; font-weight: 700; color: #334155; }
-.cs-chip {
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
-  font-size: 12px;
-  cursor: pointer;
-}
-.cs-model-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 10px;
-}
-.cs-model-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #475569; }
-.cs-model-grid input {
-  padding: 8px 10px;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #0f172a;
-  font-size: 16px;
-}
-.cs-model-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-
-.cs-tabs {
-  display: flex;
-  gap: 6px;
-  padding: 10px 14px;
-  border-bottom: 1px solid #f1f5f9;
-  background: #ffffff;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
-.cs-tab {
-  white-space: nowrap;
-  padding: 8px 14px;
-  min-height: 38px;
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.cs-tab.active {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
-}
-.cs-badge-red {
-  background: #ef4444;
-  color: #ffffff;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 999px;
-}
-
-.cs-chat-layout { display: flex; flex-direction: column; }
-.cs-session-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border-bottom: 1px solid #f1f5f9;
-  background: #fafbfc;
-}
-.cs-session-list { display: flex; gap: 6px; overflow-x: auto; }
-.cs-sess-pill {
-  white-space: nowrap;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  color: #475569;
-  font-size: 12px;
-  cursor: pointer;
-}
-.cs-sess-pill.active { border-color: #2563eb; color: #1d4ed8; background: #eff6ff; font-weight: 600; }
-.cs-new-sess-btn {
-  white-space: nowrap;
-  padding: 4px 10px;
-  border-radius: 8px;
-  border: 1px dashed #94a3b8;
-  background: #ffffff;
-  color: #334155;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.cs-quick-row {
-  display: flex;
-  gap: 6px;
-  padding: 9px 14px;
-  border-bottom: 1px solid #f1f5f9;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
-.cs-quick-chip {
-  white-space: nowrap;
-  padding: 6px 11px;
-  border-radius: 999px;
-  border: 1px solid #dbeafe;
-  background: #f8fbff;
-  color: #1d4ed8;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cs-messages {
-  height: 430px;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  background: #ffffff;
-}
-.cs-msg { display: flex; flex-direction: column; max-width: 90%; }
-.cs-msg.user { align-self: flex-end; align-items: flex-end; }
-.cs-msg.assistant { align-self: flex-start; align-items: flex-start; }
-.cs-img-pill { font-size: 11.5px; background: #eff6ff; color: #1d4ed8; padding: 3px 8px; border-radius: 6px; margin-bottom: 4px; }
-.cs-bubble {
-  padding: 10px 14px;
-  border-radius: 14px;
-  font-size: 14px;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.cs-msg.user .cs-bubble { background: #2563eb; color: #ffffff; border-bottom-right-radius: 4px; }
-.cs-msg.assistant .cs-bubble { background: #f8fafc; color: #0f172a; border: 1px solid #eef2f6; border-bottom-left-radius: 4px; }
-
-.cs-sources { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; align-items: center; font-size: 11.5px; }
-.cs-src-tag { background: #eff6ff; color: #1d4ed8; padding: 2px 8px; border-radius: 999px; }
-
-.cs-msg-meta { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; width: 100%; }
-.cs-trace-box {
-  flex: 1;
-  font-size: 11.5px;
-  color: #475569;
-  background: #ffffff;
-  border: 1px solid #eef2f6;
-  border-radius: 8px;
-  padding: 5px 9px;
-}
-.cs-trace-box summary { cursor: pointer; font-weight: 600; }
-.cs-trace-body { margin-top: 5px; display: flex; flex-direction: column; gap: 3px; line-height: 1.5; }
-.cs-tool-line { font-size: 11.5px; background: #f8fafc; padding: 4px 7px; border-radius: 6px; margin-top: 3px; word-break: break-all; }
-
-.cs-fb-btns { display: flex; gap: 4px; }
-.cs-fb {
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  border-radius: 6px;
-  padding: 3px 7px;
-  cursor: pointer;
-  font-size: 12px;
-}
-.cs-fb.on { background: #eff6ff; border-color: #2563eb; }
-.cs-loading { font-size: 12.5px; color: #2563eb; }
-
-.cs-composer {
-  padding: 10px 14px;
-  border-top: 1px solid #f1f5f9;
-  background: #ffffff;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.cs-pending-img {
-  font-size: 12px;
-  color: #1d4ed8;
-  background: #eff6ff;
-  padding: 4px 9px;
-  border-radius: 6px;
-  width: fit-content;
-}
-.cs-x-btn { border: none; background: transparent; color: #ef4444; font-weight: 700; cursor: pointer; margin-left: 6px; }
-.cs-input-row { display: flex; gap: 8px; align-items: center; }
-.cs-upload-btn {
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
-  display: inline-flex;
-  align-items: center;
-  cursor: pointer;
-  font-size: 16px;
-}
-.cs-input {
-  flex: 1;
-  min-height: 44px;
-  padding: 9px 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  background: #ffffff;
-  color: #0f172a;
-  font-size: 16px;
-  outline: none;
-}
-.cs-input:focus { border-color: #2563eb; }
-.cs-send-btn {
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: 10px;
-  border: none;
-  background: #2563eb;
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cs-pane { padding: 16px; display: flex; flex-direction: column; gap: 18px; }
-.cs-section { display: flex; flex-direction: column; gap: 10px; }
-.cs-sec-title { margin: 0 !important; font-size: 14.5px; font-weight: 700; color: #0f172a; border: none !important; padding: 0 !important; }
-.cs-empty { padding: 16px; border-radius: 10px; background: #f8fafc; color: #64748b; font-size: 13px; }
-.cs-card-list { display: flex; flex-direction: column; gap: 10px; }
-.cs-item-card {
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.cs-item-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13.5px; }
-.cs-item-desc { font-size: 13px; color: #475569; line-height: 1.55; }
-.cs-ai-summary { font-size: 12.5px; color: #1e3a8a; background: #eff6ff; padding: 8px 10px; border-radius: 8px; line-height: 1.5; }
-.cs-item-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-
-.cs-status { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
-.st-pending { background: #fef3c7; color: #b45309; }
-.st-approved { background: #d1fae5; color: #047857; }
-.st-rejected { background: #fee2e2; color: #b91c1c; }
-
 .cs-btn-ok {
   padding: 6px 12px;
-  min-height: 36px;
   border-radius: 8px;
   border: 1px solid #10b981;
   background: #ecfdf5;
@@ -950,7 +1536,6 @@ onMounted(() => {
 }
 .cs-btn-no {
   padding: 6px 12px;
-  min-height: 36px;
   border-radius: 8px;
   border: 1px solid #fecaca;
   background: #fef2f2;
@@ -959,70 +1544,140 @@ onMounted(() => {
   font-weight: 600;
   cursor: pointer;
 }
+.sm { padding: 4px 10px; font-size: 12px; }
 
-.cs-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.cs-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cs-table-wrap { overflow-x: auto; }
+.cs-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .cs-table th, .cs-table td {
   text-align: left;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-bottom: 1px solid #f1f5f9;
   white-space: nowrap;
 }
 .cs-table th { background: #f8fafc; color: #475569; font-weight: 700; }
-.cs-order-st { background: #f1f5f9; color: #0f172a; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
 
-.cs-kb-form {
-  padding: 14px;
-  border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.cs-kb-form { display: flex; flex-direction: column; gap: 10px; }
+.cs-kb-row { display: flex; gap: 10px; }
+.cs-form-input {
+  flex: 1;
+  padding: 9px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font-size: 14px;
+  outline: none;
 }
-.cs-kb-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.cs-form-input:focus { border-color: #2563eb; }
 .cs-select {
-  min-height: 44px;
-  padding: 8px 10px;
+  padding: 9px 12px;
   border: 1px solid #cbd5e1;
   border-radius: 10px;
   background: #ffffff;
-  color: #0f172a;
-  font-size: 15px;
+  font-size: 14px;
 }
 .cs-textarea {
   width: 100%;
   padding: 10px 12px;
   border: 1px solid #cbd5e1;
   border-radius: 10px;
-  background: #ffffff;
-  color: #0f172a;
-  font-size: 15px;
+  font-size: 14px;
   font-family: inherit;
   box-sizing: border-box;
+  outline: none;
 }
-.cs-cat-tag { font-size: 11.5px; background: #eff6ff; color: #1d4ed8; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+.cs-textarea:focus { border-color: #2563eb; }
+.cs-cat-tag { font-size: 11.5px; background: #eff6ff; color: #1d4ed8; padding: 2px 9px; border-radius: 999px; font-weight: 600; }
 
 .cs-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
 }
 .cs-kpi {
-  padding: 14px;
-  border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid #eef2f6;
-  text-align: center;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
-.cs-kpi-num { font-size: 22px; font-weight: 800; color: #2563eb; }
-.cs-kpi-label { font-size: 12px; color: #64748b; margin-top: 4px; }
-.cs-pii-badge { margin-left: 6px; font-size: 11px; background: #fef3c7; color: #b45309; padding: 1px 6px; border-radius: 6px; font-weight: 700; }
+.cs-kpi-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+}
+.cs-kpi-icon.blue { background: #eff6ff; }
+.cs-kpi-icon.green { background: #ecfdf5; }
+.cs-kpi-icon.amber { background: #fef3c7; }
+.cs-kpi-icon.purple { background: #f5f3ff; }
+.cs-kpi-num { font-size: 22px; font-weight: 800; color: #0f172a; line-height: 1.2; }
+.cs-kpi-label { font-size: 12px; color: #64748b; margin-top: 2px; }
+
+.cs-pii-badge { margin-left: 6px; font-size: 11px; background: #fef3c7; color: #b45309; padding: 1px 7px; border-radius: 6px; font-weight: 700; }
 .cs-muted { font-size: 12px; color: #64748b; }
 
-@media (max-width: 640px) {
-  .cs-messages { height: 390px; padding: 12px; }
-  .cs-pane { padding: 12px; }
+/* 响应式：中等屏幕隐藏右栏 */
+@media (max-width: 1180px) {
+  .cs-chat-workspace { grid-template-columns: 230px 1fr; }
+  .cs-right-rail { display: none; }
+}
+
+/* 响应式：平板与手机端单栏全屏体验 */
+@media (max-width: 860px) {
+  .cs-header {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .cs-brand-status,
+  .cs-doc-link { display: none; }
+  .cs-nav-pills {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    justify-content: space-between;
+  }
+  .cs-chat-workspace { grid-template-columns: 1fr; }
+  .cs-left-rail { display: none; }
+  .cs-mobile-sessbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #f1f5f9;
+    background: #fafbfc;
+  }
+  .cs-mobile-sess-list { display: flex; gap: 6px; overflow-x: auto; }
+  .cs-sess-pill {
+    white-space: nowrap;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    color: #475569;
+    font-size: 12px;
+  }
+  .cs-sess-pill.active { border-color: #2563eb; color: #1d4ed8; background: #eff6ff; font-weight: 600; }
+  .cs-new-pill {
+    white-space: nowrap;
+    padding: 4px 10px;
+    border-radius: 8px;
+    border: 1px dashed #94a3b8;
+    background: #ffffff;
+    font-size: 12px;
+  }
+  .cs-messages { padding: 14px 12px; }
+  .cs-msg-row { max-width: 94%; }
+  .cs-composer-wrap { padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .cs-two-col { grid-template-columns: 1fr; }
+  .cs-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cs-kb-row { flex-direction: column; }
+  .cs-page-scroll { padding: 14px 12px 28px; }
 }
 </style>

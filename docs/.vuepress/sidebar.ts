@@ -269,4 +269,26 @@ export default sidebar({
       ],
     },
   ],
+
+  // 分区 9：Vibe Coding（AI 编码实战课）
+  "/vibe-coding/": [
+    {
+      text: "课程导读",
+      collapsible: false,
+      children: [
+        "00-overview.md",
+      ],
+    },
+    {
+      text: "核心实战 5 讲",
+      collapsible: false,
+      children: [
+        "01-tools-landscape.md",
+        "02-spec-and-prompting.md",
+        "03-context-and-rules.md",
+        "04-debug-test-and-workflow.md",
+        "05-security-and-pitfalls.md",
+      ],
+    },
+  ],
 });

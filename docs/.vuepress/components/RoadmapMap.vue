@@ -83,11 +83,12 @@ const TIERS: RoadTier[] = [
     category: "ai",
     badge: "体系二 · AI 大模型工程",
     name: "大模型核心 → RAG → Agent 系统教程（06~24 篇）",
-    desc: "聚焦大模型应用开发：API、结构化输出、知识库检索与智能体编排",
+    desc: "聚焦大模型应用开发：API、结构化输出、知识库检索、Vibe Coding 与智能体编排",
     nodes: [
       { code: "06-11", title: "大模型核心能力", tip: "Token 原理、流式输出、Prompt/JSON 校验、多模态与 Ollama", path: "/llm-core/06-llm-principles-and-tokens.html", tag: "AI 必学", tagType: "core" },
       { code: "12-16", title: "RAG 知识库与查库", tip: "文档解析、向量切块、BM25+Rerank、Text2SQL 与微调选型", path: "/rag-data/12-document-parsing.html", tag: "AI 必学", tagType: "core" },
       { code: "17-24", title: "Agent、框架与上线", tip: "Function Calling、记忆管理、LangGraph、MCP、安全与部署", path: "/agent-ops/17-function-calling.html", tag: "工程进阶", tagType: "extra" },
+      { code: "全 6 讲", title: "Vibe Coding（AI 编码实战）", tip: "2026 工具选型、SDD 规格驱动、AGENTS.md 护栏与 6 大安全排雷", path: "/vibe-coding/00-overview.html", tag: "新课上线", tagType: "core" },
     ],
   },
   {

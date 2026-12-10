@@ -3,9 +3,9 @@
     <!-- 顶部独立应用导航栏 -->
     <header class="cs-header">
       <div class="cs-header-left">
-        <a :href="resolveLink('/')" class="cs-back-btn" title="返回课程首页">
+        <button type="button" class="cs-back-btn" title="返回课程首页" @click="navigateTo('/')">
           ← 返回首页
-        </a>
+        </button>
         <div class="cs-brand">
           <div class="cs-brand-icon">🎧</div>
           <div class="cs-brand-text">
@@ -65,9 +65,9 @@
         <button type="button" class="cs-tool-btn" @click="handleResetAll">
           🔄 重置
         </button>
-        <a :href="resolveLink('/capstone/25-cs-overview-and-data.html')" class="cs-tool-btn cs-doc-link">
+        <button type="button" class="cs-tool-btn cs-doc-link" @click="navigateTo('/capstone/25-cs-overview-and-data.html')">
           📖 源码教程
-        </a>
+        </button>
       </div>
     </header>
 
@@ -497,7 +497,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from "vue";
-import { withBase } from "vuepress/client";
+import { useRouter } from "vuepress/client";
 import {
   createInitialStore,
   loadStore,
@@ -514,6 +514,7 @@ import {
 
 const AI_CFG_KEY = "py_llm_study_ai_cfg_v1";
 
+const router = useRouter();
 const store = ref<CSStore>(createInitialStore());
 const activeTab = ref<"chat" | "agent" | "kb" | "ops">("chat");
 const currentSessionId = ref<string>("sess-default");
@@ -559,8 +560,12 @@ const avgLatencyMs = computed(() => {
   return Math.round(arr.reduce((acc, t) => acc + t.latency_ms, 0) / arr.length);
 });
 
-function resolveLink(path: string): string {
-  return withBase(path);
+function navigateTo(path: string) {
+  router.push(path).then(() => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("pwa-route-updated"));
+    }
+  });
 }
 
 function getSessionMsgCount(sessionId: string): number {
@@ -810,40 +815,55 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.cs-shell,
+.cs-shell *,
+.cs-shell *::before,
+.cs-shell *::after {
+  box-sizing: border-box;
+}
+
 .cs-shell {
   position: fixed;
-  inset: 0;
-  z-index: 100;
-  width: 100vw;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 200;
+  width: 100%;
+  max-width: 100vw;
   height: 100dvh;
   display: flex;
   flex-direction: column;
   background: #f8fafc;
   color: #0f172a;
   overflow: hidden;
-  box-sizing: border-box;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
 }
 
 /* 顶部独立 SaaS 应用栏 */
 .cs-header {
-  height: 60px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 58px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 0 18px;
+  gap: 10px;
+  padding: 6px 16px;
   background: #ffffff;
   border-bottom: 1px solid #e5e7eb;
   z-index: 20;
+  overflow: hidden;
 }
 
 .cs-header-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
+  flex: 0 1 auto;
 }
 .cs-back-btn {
   display: inline-flex;
@@ -883,12 +903,17 @@ onMounted(() => {
   flex-shrink: 0;
   box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
 }
+.cs-brand-text {
+  min-width: 0;
+}
 .cs-brand-title {
   font-size: 14px;
   font-weight: 700;
   color: #0f172a;
   line-height: 1.25;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cs-brand-status {
   display: flex;
@@ -896,11 +921,13 @@ onMounted(() => {
   gap: 5px;
   font-size: 11.5px;
   color: #64748b;
+  white-space: nowrap;
 }
 .cs-status-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  flex-shrink: 0;
 }
 .cs-status-dot.local { background: #10b981; }
 .cs-status-dot.live { background: #2563eb; }
@@ -913,7 +940,12 @@ onMounted(() => {
   padding: 4px;
   border-radius: 12px;
   background: #f1f5f9;
+  min-width: 0;
+  flex-shrink: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.cs-nav-pills::-webkit-scrollbar { display: none; }
 .cs-nav-pill {
   display: inline-flex;
   align-items: center;
@@ -958,6 +990,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 7px;
+  flex-shrink: 0;
 }
 .cs-tool-btn {
   padding: 6px 11px;
@@ -1046,16 +1079,20 @@ onMounted(() => {
 .cs-modal-form input:focus { border-color: #2563eb; }
 .cs-modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 
-/* 工作台 1：三栏全屏布局 */
+/* 工作台 1：三栏全屏布局（minmax(0, 1fr) + min-width: 0 彻底防止中栏撑爆右栏） */
 .cs-chat-workspace {
   flex: 1;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: 250px 1fr 296px;
+  grid-template-columns: 236px minmax(0, 1fr) 276px;
   overflow: hidden;
 }
 
 .cs-left-rail {
+  min-width: 0;
   background: #fafbfc;
   border-right: 1px solid #e5e7eb;
   padding: 14px;
@@ -1132,17 +1169,22 @@ onMounted(() => {
 .cs-chat-main {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
+  overflow: hidden;
   background: #ffffff;
 }
 .cs-mobile-sessbar { display: none; }
 
 .cs-messages {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
-  padding: 20px 24px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1271,7 +1313,9 @@ onMounted(() => {
 
 /* 底部输入区 */
 .cs-composer-wrap {
-  padding: 10px 20px calc(14px + env(safe-area-inset-bottom));
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px 18px calc(14px + env(safe-area-inset-bottom));
   border-top: 1px solid #f1f5f9;
   background: #ffffff;
   display: flex;
@@ -1279,6 +1323,8 @@ onMounted(() => {
   gap: 9px;
 }
 .cs-quick-row {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   gap: 6px;
   overflow-x: auto;
@@ -1364,6 +1410,7 @@ onMounted(() => {
 
 /* 右栏：实时订单快照 */
 .cs-right-rail {
+  min-width: 0;
   background: #fafbfc;
   border-left: 1px solid #e5e7eb;
   padding: 14px;
@@ -1624,29 +1671,50 @@ onMounted(() => {
 .cs-pii-badge { margin-left: 6px; font-size: 11px; background: #fef3c7; color: #b45309; padding: 1px 7px; border-radius: 6px; font-weight: 700; }
 .cs-muted { font-size: 12px; color: #64748b; }
 
-/* 响应式：中等屏幕隐藏右栏 */
+/* 响应式：1360px 以下笔记本桌面端紧凑排布，确保顶部与三栏 100% 完整显示 */
+@media (max-width: 1360px) {
+  .cs-header {
+    padding: 6px 12px;
+    gap: 8px;
+  }
+  .cs-brand-title { font-size: 13px; }
+  .cs-nav-pill { padding: 5px 9px; font-size: 12.5px; }
+  .cs-tool-btn, .cs-back-btn { padding: 5px 9px; font-size: 12px; }
+  .cs-chat-workspace { grid-template-columns: 208px minmax(0, 1fr) 248px; }
+}
+
+/* 响应式：1180px 以下隐藏右栏（订单库可在「坐席审批」工作台随时查看） */
 @media (max-width: 1180px) {
-  .cs-chat-workspace { grid-template-columns: 230px 1fr; }
+  .cs-brand-status { display: none; }
+  .cs-chat-workspace { grid-template-columns: 206px minmax(0, 1fr); }
   .cs-right-rail { display: none; }
+}
+
+/* 响应式：980px 以下顶部导航双行优雅换行，绝不裁切右侧按钮 */
+@media (max-width: 980px) {
+  .cs-header {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .cs-nav-pills {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+  }
 }
 
 /* 响应式：平板与手机端单栏全屏体验 */
 @media (max-width: 860px) {
   .cs-header {
-    height: auto;
-    flex-wrap: wrap;
-    padding: 10px 12px;
-    gap: 8px;
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
   }
   .cs-brand-status,
   .cs-doc-link { display: none; }
-  .cs-nav-pills {
-    order: 3;
-    width: 100%;
-    overflow-x: auto;
-    justify-content: space-between;
-  }
-  .cs-chat-workspace { grid-template-columns: 1fr; }
+  .cs-brand-icon { width: 28px; height: 28px; font-size: 14px; border-radius: 8px; }
+  .cs-brand-title { font-size: 13px; max-width: 140px; }
+  .cs-chat-workspace { grid-template-columns: minmax(0, 1fr); }
   .cs-left-rail { display: none; }
   .cs-mobile-sessbar {
     display: flex;
@@ -1656,8 +1724,9 @@ onMounted(() => {
     padding: 8px 12px;
     border-bottom: 1px solid #f1f5f9;
     background: #fafbfc;
+    min-width: 0;
   }
-  .cs-mobile-sess-list { display: flex; gap: 6px; overflow-x: auto; }
+  .cs-mobile-sess-list { display: flex; gap: 6px; overflow-x: auto; min-width: 0; }
   .cs-sess-pill {
     white-space: nowrap;
     padding: 4px 10px;
@@ -1675,10 +1744,13 @@ onMounted(() => {
     border: 1px dashed #94a3b8;
     background: #ffffff;
     font-size: 12px;
+    flex-shrink: 0;
   }
   .cs-messages { padding: 14px 12px; }
   .cs-msg-row { max-width: 94%; }
   .cs-composer-wrap { padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .cs-input { font-size: 16px; }
+  .cs-modal { max-height: 88dvh; overflow-y: auto; }
   .cs-two-col { grid-template-columns: 1fr; }
   .cs-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cs-kb-row { flex-direction: column; }

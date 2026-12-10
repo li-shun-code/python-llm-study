@@ -198,29 +198,104 @@ body {
   }
 }
 
-// 企业级智能客服 & 场景实验室独立全屏体验页（彻底隐藏文档框架留白，100vw × 100dvh 独立 SaaS 体验）
+// Mermaid 流程图全端卡片化与移动端顺滑横向滚动 + 顶部全屏工具栏
+.mmv-inline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 1.2rem;
+  padding: 7px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-bottom: none;
+  border-radius: 12px 12px 0 0;
+}
+
+.mmv-inline-hint {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.mmv-inline-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mermaid-wrapper {
+  margin: 0 0 1.35rem !important;
+  padding: 14px 12px !important;
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0;
+  border-radius: 0 0 12px 12px;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch;
+  text-align: center;
+
+  svg {
+    display: inline-block;
+    height: auto !important;
+  }
+}
+
+.mermaid-actions {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  .mmv-inline-bar {
+    padding: 6px 10px;
+  }
+
+  .mmv-inline-hint {
+    font-size: 11.5px;
+  }
+
+  .mermaid-wrapper {
+    padding: 12px 10px !important;
+    text-align: left !important;
+  }
+}
+
+// 企业级智能客服 & 场景实验室独立全屏体验页（彻底隐藏文档框架留白，100% × 100dvh 独立 SaaS 体验）
 .smart-cs-standalone,
 .toy-agent-standalone {
   padding: 0 !important;
   margin: 0 !important;
-  max-width: 100vw !important;
+  max-width: 100% !important;
+  width: 100% !important;
   min-height: 100dvh !important;
   background: #ffffff !important;
+  overflow-x: hidden !important;
+
+  .vp-navbar,
+  .vp-sidebar,
+  .vp-footer-wrapper,
+  .vp-page-title,
+  .vp-page-meta,
+  .vp-page-nav,
+  .vp-back-to-top-button {
+    display: none !important;
+  }
 
   .vp-page,
   .theme-hope-content,
   main.vp-page {
     padding: 0 !important;
     margin: 0 !important;
-    max-width: 100vw !important;
-    width: 100vw !important;
+    max-width: 100% !important;
+    width: 100% !important;
     min-height: 100dvh !important;
-  }
-
-  .vp-page-title,
-  .vp-page-meta,
-  .vp-page-nav,
-  .vp-back-to-top-button {
-    display: none !important;
   }
 }

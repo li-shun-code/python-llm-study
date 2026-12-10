@@ -62,7 +62,7 @@ const iframeSrc = computed(() => {
 });
 
 function clampHeight(raw: number): number {
-  return Math.min(Math.max(Math.ceil(raw), 260), 960);
+  return Math.min(Math.max(Math.ceil(raw), 260), 1800);
 }
 
 const syncHeight = () => {
@@ -178,6 +178,8 @@ const reloadFrame = () => {
 .anim-frame-wrap {
   width: 100%;
   background: #ffffff;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .anim-iframe {
@@ -194,5 +196,27 @@ const reloadFrame = () => {
   color: #475569;
   background: #f8fafc;
   border-top: 1px solid #e2e8f0;
+}
+
+@media (max-width: 640px) {
+  .anim-card-header {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .anim-card-title-wrap {
+    font-size: 0.84rem;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .anim-badge {
+    display: none;
+  }
+
+  .anim-btn {
+    padding: 4px 8px;
+    font-size: 0.74rem;
+  }
 }
 </style>

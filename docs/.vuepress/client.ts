@@ -8,6 +8,7 @@ import RoadmapMap from "./components/RoadmapMap.vue";
 import SmartCSDemo from "./components/SmartCSDemo.vue";
 import PythonRunner from "./components/PythonRunner.vue";
 import ToyAgentStudio from "./components/ToyAgentStudio.vue";
+import MermaidMobileViewer from "./components/MermaidMobileViewer.vue";
 
 const LAST_ROUTE_KEY = "py_llm_study_last_route_v1";
 const PWA_BOOT_KEY = "py_llm_study_pwa_booted_v1";
@@ -121,5 +122,5 @@ export default defineClientConfig({
       }
     });
   },
-  rootComponents: [TutorialAIAssistant],
+  rootComponents: [TutorialAIAssistant, MermaidMobileViewer],
 });

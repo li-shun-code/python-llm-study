@@ -13,10 +13,6 @@
       </div>
 
       <div class="st-head-right">
-        <span class="st-sec-pill hide-sm" title="请求仅在浏览器端执行，密钥绝不经过任何第三方中转">
-          🔒 纯前端 JS · 零中转
-        </span>
-
         <button
           type="button"
           class="st-icon-btn hide-md"
@@ -110,34 +106,71 @@
 
       <!-- 中栏：真实对话交互区 -->
       <main :class="['st-center', { 'mobile-show': mobilePane === 'play' }]">
-        <!-- 顶部控制区（移动端默认折叠为一行快捷条，把空间留给对话） -->
+        <!-- 精简单行头部 + 默认折叠调试抽屉 -->
         <div class="st-stage-head">
-          <!-- 移动端专属单行快捷条 -->
-          <div class="st-mobile-strip">
-            <button
-              v-if="currentExtra"
-              type="button"
-              :class="['st-mob-ab', guardEnabled ? 'on' : 'off']"
-              :disabled="isRunning"
-              @click="guardEnabled = !guardEnabled"
-            >
-              {{ guardEnabled ? "🛡️ 机制开启" : "🚨 翻车对照" }}
-            </button>
-            <span v-if="memoryBadgeText" class="st-mem-badge">{{ memoryBadgeText }}</span>
-            <div class="st-mob-strip-right">
+          <div class="st-stage-bar">
+            <div class="st-stage-meta">
+              <h1 class="st-stage-title">{{ currentScene.title }}</h1>
+              <code class="st-cls-chip hide-sm">{{ currentScene.className }}</code>
+              <span v-if="memoryBadgeText" class="st-mem-badge">{{ memoryBadgeText }}</span>
+            </div>
+
+            <div class="st-stage-actions">
+              <div v-if="currentExtra" class="st-seg" role="group" aria-label="机制开关">
+                <button
+                  type="button"
+                  :class="['st-seg-btn ok', { active: guardEnabled }]"
+                  :disabled="isRunning"
+                  :title="currentExtra.abLabels.on"
+                  @click="guardEnabled = true"
+                >
+                  🛡️ 开启
+                </button>
+                <button
+                  type="button"
+                  :class="['st-seg-btn warn', { active: !guardEnabled }]"
+                  :disabled="isRunning"
+                  :title="currentExtra.abLabels.off"
+                  @click="guardEnabled = false"
+                >
+                  🚨 翻车
+                </button>
+              </div>
+
+              <div class="st-seg" role="group" aria-label="运行模式">
+                <button
+                  type="button"
+                  :class="['st-seg-btn', { active: runMode === 'mock' }]"
+                  title="零 Key 本地 JS 沙盒模拟"
+                  @click="runMode = 'mock'"
+                >
+                  🎭 沙盒
+                </button>
+                <button
+                  type="button"
+                  :class="['st-seg-btn', { active: runMode === 'real' }]"
+                  title="直连你配置的真实大模型 API"
+                  @click="switchToRealMode"
+                >
+                  ⚡ 真模型
+                </button>
+              </div>
+
               <button
                 type="button"
-                :class="['st-mini-btn', { active: showMobilePanel }]"
-                @click="showMobilePanel = !showMobilePanel"
+                :class="['st-mini-btn', { active: showDebug }]"
+                title="展开或收起参数调节、执行流程图与倍速控制"
+                @click="showDebug = !showDebug"
               >
-                🎛️ 选项 {{ showMobilePanel ? "▴" : "▾" }}
+                🎛️ 调试
               </button>
+
               <button
                 v-if="runRecords.length > 0"
                 type="button"
                 class="st-mini-btn"
                 :disabled="isRunning"
-                title="清空对话"
+                title="清空当前对话"
                 @click="runRecords = []"
               >
                 🗑️
@@ -145,59 +178,11 @@
             </div>
           </div>
 
-          <!-- 桌面常显 / 移动端可折叠的完整控制面板 -->
-          <div :class="['st-stage-collapsible', { 'mobile-open': showMobilePanel }]">
-            <div class="st-stage-title-row">
-              <div>
-                <h1 class="st-stage-h1">
-                  <span class="st-num-badge">Step {{ currentScene.num }}</span>
-                  {{ currentScene.title }}
-                  <code class="st-cls-chip">{{ currentScene.className }}</code>
-                </h1>
-                <p class="st-stage-sub">{{ currentScene.subtitle }}</p>
-              </div>
-
-              <div class="st-mode-pills">
-                <button
-                  type="button"
-                  :class="['st-mode-pill', { active: runMode === 'mock' }]"
-                  @click="runMode = 'mock'"
-                >
-                  🎭 JS 沙盒
-                </button>
-                <button
-                  type="button"
-                  :class="['st-mode-pill', { active: runMode === 'real' }]"
-                  @click="switchToRealMode"
-                >
-                  ⚡ 直连真模型
-                </button>
-              </div>
-            </div>
-
-            <!-- A/B 机制开关 + 调参/清空 -->
-            <div v-if="currentExtra" class="st-control-strip">
-              <div class="st-ab-switch">
-                <button
-                  type="button"
-                  :class="['st-ab-btn off', { active: !guardEnabled }]"
-                  :disabled="isRunning"
-                  @click="guardEnabled = false"
-                >
-                  🚨 {{ currentExtra.abLabels.off }}
-                </button>
-                <button
-                  type="button"
-                  :class="['st-ab-btn on', { active: guardEnabled }]"
-                  :disabled="isRunning"
-                  @click="guardEnabled = true"
-                >
-                  🛡️ {{ currentExtra.abLabels.on }}
-                </button>
-              </div>
-
-              <div class="st-control-right">
-                <span v-if="memoryBadgeText" class="st-mem-badge hide-md">{{ memoryBadgeText }}</span>
+          <!-- 默认折叠的调试抽屉（参数 + 流程图 + 倍速 + 重置记忆） -->
+          <div v-if="showDebug" class="st-debug-drawer">
+            <div class="st-debug-head">
+              <span class="st-debug-sub">{{ currentScene.subtitle }}</span>
+              <div class="st-debug-head-actions">
                 <button
                   v-if="isStatefulScene"
                   type="button"
@@ -209,78 +194,62 @@
                   🔄 重置记忆
                 </button>
                 <button
-                  v-if="currentExtra.knobs.length"
+                  v-if="currentExtra && currentExtra.knobs.length"
                   type="button"
-                  :class="['st-mini-btn', { active: showKnobs }]"
-                  @click="showKnobs = !showKnobs"
+                  class="st-link-btn"
+                  @click="resetKnobs"
                 >
-                  🎛️ 参数调节 {{ showKnobs ? "▴" : "▾" }}
-                </button>
-                <button
-                  type="button"
-                  class="st-mini-btn hide-md"
-                  :disabled="runRecords.length === 0 || isRunning"
-                  @click="runRecords = []"
-                >
-                  🗑️ 清空对话
+                  ↺ 恢复默认参数
                 </button>
               </div>
             </div>
 
-            <!-- 可折叠参数调节抽屉 -->
-            <div v-if="showKnobs && currentExtra && currentExtra.knobs.length" class="st-knobs-drawer">
-              <div class="st-knobs-grid">
-                <div v-for="knob in currentExtra.knobs" :key="knob.key" class="st-knob-card">
-                  <div class="st-knob-top">
-                    <label :for="'st-knob-' + knob.key">{{ knob.label }}</label>
-                    <span v-if="knob.type === 'range'" class="st-knob-val">
-                      {{ knobValues[knob.key] }}{{ knob.unit ? ` ${knob.unit}` : "" }}
-                    </span>
-                  </div>
-                  <input
-                    v-if="knob.type === 'range'"
-                    :id="'st-knob-' + knob.key"
-                    v-model.number="knobValues[knob.key]"
-                    type="range"
-                    :min="knob.min"
-                    :max="knob.max"
-                    :step="knob.step"
-                    class="st-range"
-                    :disabled="isRunning"
-                  />
-                  <select
-                    v-else-if="knob.type === 'select'"
-                    :id="'st-knob-' + knob.key"
-                    v-model="knobValues[knob.key]"
-                    class="st-select"
-                    :disabled="isRunning"
-                  >
-                    <option v-for="opt in knob.options" :key="opt.value" :value="opt.value">
-                      {{ opt.label }}
-                    </option>
-                  </select>
-                  <input
-                    v-else
-                    :id="'st-knob-' + knob.key"
-                    v-model="knobValues[knob.key]"
-                    type="text"
-                    class="st-text-input"
-                    :disabled="isRunning"
-                  />
-                  <div v-if="knob.tip" class="st-knob-tip">{{ knob.tip }}</div>
+            <div v-if="currentExtra && currentExtra.knobs.length" class="st-knobs-grid">
+              <div v-for="knob in currentExtra.knobs" :key="knob.key" class="st-knob-card">
+                <div class="st-knob-top">
+                  <label :for="'st-knob-' + knob.key">{{ knob.label }}</label>
+                  <span v-if="knob.type === 'range'" class="st-knob-val">
+                    {{ knobValues[knob.key] }}{{ knob.unit ? ` ${knob.unit}` : "" }}
+                  </span>
                 </div>
-              </div>
-              <div class="st-knobs-foot">
-                <span class="st-knob-note">修改参数后直接发送消息即可在对话中对比差异</span>
-                <button type="button" class="st-link-btn" @click="resetKnobs">↺ 恢复默认</button>
+                <input
+                  v-if="knob.type === 'range'"
+                  :id="'st-knob-' + knob.key"
+                  v-model.number="knobValues[knob.key]"
+                  type="range"
+                  :min="knob.min"
+                  :max="knob.max"
+                  :step="knob.step"
+                  class="st-range"
+                  :disabled="isRunning"
+                />
+                <select
+                  v-else-if="knob.type === 'select'"
+                  :id="'st-knob-' + knob.key"
+                  v-model="knobValues[knob.key]"
+                  class="st-select"
+                  :disabled="isRunning"
+                >
+                  <option v-for="opt in knob.options" :key="opt.value" :value="opt.value">
+                    {{ opt.label }}
+                  </option>
+                </select>
+                <input
+                  v-else
+                  :id="'st-knob-' + knob.key"
+                  v-model="knobValues[knob.key]"
+                  type="text"
+                  class="st-text-input"
+                  :disabled="isRunning"
+                />
+                <div v-if="knob.tip" class="st-knob-tip">{{ knob.tip }}</div>
               </div>
             </div>
 
-            <!-- 精简执行流程图 -->
             <div class="st-pipeline">
               <div class="st-pipe-head">
                 <span class="st-pipe-status">
-                  {{ activeStepHint || "⚡ 执行流程图（发送消息后逐节点演示）" }}
+                  {{ activeStepHint || "⚡ 执行链路（发送消息后逐节点亮起）" }}
                 </span>
                 <div class="st-speed-pills">
                   <button
@@ -324,6 +293,11 @@
               <div class="st-empty-title">Step {{ currentScene.num }} · {{ currentScene.title }}</div>
               <div class="st-empty-desc">
                 {{ currentExtra ? (guardEnabled ? currentExtra.abLabels.onDesc : currentExtra.abLabels.offDesc) : currentScene.addedCapability }}
+              </div>
+              <div class="st-empty-flow">
+                <span v-for="(step, idx) in currentScene.flowSteps" :key="step">
+                  {{ step }}<template v-if="idx < currentScene.flowSteps.length - 1"> → </template>
+                </span>
               </div>
               <div class="st-empty-actions">
                 <button
@@ -787,8 +761,7 @@ const totalScenes = AGENT_SCENES.length;
 const isDark = ref(false);
 const showLeft = ref(true);
 const showRight = ref(true);
-const showKnobs = ref(false);
-const showMobilePanel = ref(false);
+const showDebug = ref(false);
 const showConfigModal = ref(false);
 const showBackupModal = ref(false);
 const backupIncludeKeys = ref(true);
@@ -943,7 +916,7 @@ watch(
     lastRunGuard.value = true;
     showHint.value = false;
     showSolution.value = false;
-    showMobilePanel.value = false;
+    showDebug.value = false;
     tutorialSubTab.value = "article";
     openQaIdx.value = 0;
     resetQuiz();
@@ -1060,7 +1033,6 @@ async function runCurrentScene() {
   if (!text || isRunning.value) return;
 
   promptInput.value = "";
-  showMobilePanel.value = false;
   isRunning.value = true;
   lastRunGuard.value = guardEnabled.value;
   activeFlowIdx.value = 0;
@@ -1320,15 +1292,6 @@ onBeforeUnmount(() => {
   color: var(--accent);
   border: 1px solid var(--accent-border);
 }
-.st-sec-pill {
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--ok-bg);
-  color: var(--ok-text);
-  border: 1px solid var(--ok-border);
-}
 .st-icon-btn, .st-cfg-btn, .st-theme-btn {
   height: 34px;
   padding: 0 11px;
@@ -1380,40 +1343,6 @@ onBeforeUnmount(() => {
   background: var(--accent);
   border-color: var(--accent);
   color: #ffffff;
-}
-.st-mobile-strip {
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.st-mob-strip-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.st-mob-ab {
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.st-mob-ab.on {
-  background: var(--ok-bg);
-  border-color: var(--ok-border);
-  color: var(--ok-text);
-}
-.st-mob-ab.off {
-  background: var(--warn-bg);
-  border-color: var(--warn-border);
-  color: var(--warn-text);
-}
-.st-stage-collapsible {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
 }
 
 /* 三栏主体 */
@@ -1524,102 +1453,91 @@ onBeforeUnmount(() => {
 }
 .st-stage-head {
   flex-shrink: 0;
-  padding: 11px 18px;
+  padding: 8px 16px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
 }
-.st-stage-title-row {
+.st-stage-bar {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: flex-start;
   gap: 10px;
+  min-height: 32px;
   flex-wrap: wrap;
 }
-.st-stage-h1 {
-  margin: 0;
-  font-size: 16.5px;
-  font-weight: 700;
+.st-stage-meta {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   flex-wrap: wrap;
-  color: var(--text-main);
 }
-.st-num-badge {
-  font-size: 11.5px;
-  font-family: ui-monospace, monospace;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--accent);
-  color: #ffffff;
+.st-stage-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
 }
 .st-cls-chip {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 6px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
-  color: var(--text-sub);
-}
-.st-stage-sub {
-  margin: 3px 0 0;
-  font-size: 12.5px;
   color: var(--text-muted);
 }
-.st-mode-pills { display: flex; gap: 5px; }
-.st-mode-pill {
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  color: var(--text-sub);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.st-mode-pill.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
-}
-
-.st-control-strip {
+.st-stage-actions {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
-.st-ab-switch { display: flex; gap: 6px; flex-wrap: wrap; }
-.st-ab-btn {
-  padding: 5px 11px;
+.st-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
   border-radius: 8px;
-  border: 1px solid var(--border);
   background: var(--bg-subtle);
-  color: var(--text-sub);
+  border: 1px solid var(--border);
+}
+.st-seg-btn {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
 }
-.st-ab-btn.off.active {
-  background: var(--warn-bg);
-  border-color: var(--warn-border);
-  color: var(--warn-text);
+.st-seg-btn:hover:not(:disabled) { color: var(--text-main); }
+.st-seg-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.st-seg-btn.active {
+  background: var(--bg-panel);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
-.st-ab-btn.on.active {
+.st-seg-btn.ok.active {
   background: var(--ok-bg);
-  border-color: var(--ok-border);
   color: var(--ok-text);
+  box-shadow: none;
 }
-.st-control-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.st-seg-btn.warn.active {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  box-shadow: none;
+}
 .st-mem-badge {
   font-size: 11.5px;
   font-weight: 700;
-  padding: 4px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
@@ -1634,19 +1552,39 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 .st-mini-btn:hover { background: var(--bg-hover); }
 .st-mini-btn.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
 .st-mini-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* 调参抽屉 */
-.st-knobs-drawer {
+/* 默认折叠的调试抽屉 */
+.st-debug-drawer {
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  max-height: 44dvh;
+  overflow-y: auto;
+}
+.st-debug-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.st-debug-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+.st-debug-head-actions {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 .st-knobs-grid {
@@ -1765,7 +1703,18 @@ onBeforeUnmount(() => {
 }
 .st-empty-icon { font-size: 32px; margin-bottom: 8px; }
 .st-empty-title { font-size: 16px; font-weight: 700; color: var(--text-main); margin-bottom: 6px; }
-.st-empty-desc { font-size: 13px; color: var(--text-muted); line-height: 1.6; margin-bottom: 16px; }
+.st-empty-desc { font-size: 13px; color: var(--text-muted); line-height: 1.6; margin-bottom: 8px; }
+.st-empty-flow {
+  font-size: 11.5px;
+  font-family: ui-monospace, monospace;
+  color: var(--text-muted);
+  margin-bottom: 16px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  display: inline-block;
+}
 .st-empty-actions { display: flex; flex-direction: column; gap: 8px; }
 .st-sample-card {
   display: flex;
@@ -2534,22 +2483,15 @@ onBeforeUnmount(() => {
     display: flex !important;
   }
   .st-stage-head {
-    padding: 8px 12px;
-    gap: 8px;
+    padding: 8px 10px;
+    gap: 6px;
   }
-  .st-mobile-strip { display: flex; }
-  .st-stage-collapsible {
-    display: none;
-    max-height: 46dvh;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    padding-top: 6px;
-    border-top: 1px solid var(--border-soft);
+  .st-stage-title { font-size: 14px; }
+  .st-stage-actions {
+    width: 100%;
+    justify-content: space-between;
   }
-  .st-stage-collapsible.mobile-open {
-    display: flex;
-  }
-  .st-stage-sub { display: none; }
+  .st-seg-btn { padding: 4px 7px; font-size: 11.5px; }
   .st-feed {
     padding: 12px 12px 16px;
     -webkit-overflow-scrolling: touch;

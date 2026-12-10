@@ -33,6 +33,9 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Check Mermaid diagrams
+        run: npm run check:mermaid
+
       - name: Build VuePress site
         run: npm run docs:build
 

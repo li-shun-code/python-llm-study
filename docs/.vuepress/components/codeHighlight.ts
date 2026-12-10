@@ -153,10 +153,72 @@ function highlightJs(code: string): string {
   return out;
 }
 
+const JAVA_KEYWORDS = new Set([
+  "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char",
+  "class", "const", "continue", "default", "do", "double", "else", "enum",
+  "extends", "final", "finally", "float", "for", "if", "implements", "import",
+  "instanceof", "int", "interface", "long", "new", "package", "private",
+  "protected", "public", "record", "return", "sealed", "short", "static",
+  "super", "switch", "synchronized", "this", "throw", "throws", "try", "var",
+  "void", "while", "yield", "true", "false", "null",
+]);
+
+const JAVA_TYPES = new Set([
+  "String", "Object", "List", "Map", "Set", "ArrayList", "HashMap", "LinkedHashMap",
+  "Integer", "Double", "Boolean", "Long", "Optional", "Duration", "Pattern",
+  "Matcher", "CompletableFuture", "HttpClient", "HttpRequest", "HttpResponse",
+  "URI", "Instant", "RuntimeException", "IllegalArgumentException", "Exception",
+]);
+
+function highlightJava(code: string): string {
+  const tokenRe =
+    /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(@[A-Za-z_]\w*)|(\b\d+(?:\.\d+)?[fFdDlL]?\b)|(\b[A-Za-z_]\w*\b)(?=\s*\()|(\b[A-Za-z_]\w*\b)/g;
+  let out = "";
+  let lastIdx = 0;
+  let m: RegExpExecArray | null;
+
+  while ((m = tokenRe.exec(code)) !== null) {
+    if (m.index > lastIdx) {
+      out += escapeHtml(code.slice(lastIdx, m.index));
+    }
+    const [full, comment, str, annot, num, fnCall, ident] = m;
+    if (comment) {
+      out += `<span class="hl-cm">${escapeHtml(comment)}</span>`;
+    } else if (str) {
+      out += `<span class="hl-str">${escapeHtml(str)}</span>`;
+    } else if (annot) {
+      out += `<span class="hl-dec">${escapeHtml(annot)}</span>`;
+    } else if (num) {
+      out += `<span class="hl-num">${escapeHtml(num)}</span>`;
+    } else if (fnCall) {
+      out += JAVA_KEYWORDS.has(fnCall)
+        ? `<span class="hl-kw">${escapeHtml(fnCall)}</span>`
+        : `<span class="hl-fn">${escapeHtml(fnCall)}</span>`;
+    } else if (ident) {
+      if (JAVA_KEYWORDS.has(ident)) {
+        out += `<span class="hl-kw">${escapeHtml(ident)}</span>`;
+      } else if (JAVA_TYPES.has(ident)) {
+        out += `<span class="hl-bi">${escapeHtml(ident)}</span>`;
+      } else {
+        out += escapeHtml(ident);
+      }
+    } else {
+      out += escapeHtml(full);
+    }
+    lastIdx = tokenRe.lastIndex;
+  }
+
+  if (lastIdx < code.length) {
+    out += escapeHtml(code.slice(lastIdx));
+  }
+  return out;
+}
+
 export function highlightCode(code: string, lang = "python"): string {
   if (!code) return "";
   const l = (lang || "python").toLowerCase().trim();
   if (l === "json" || l === "jsonc") return highlightJson(code);
+  if (l === "java") return highlightJava(code);
   if (l === "js" || l === "javascript" || l === "ts" || l === "typescript") return highlightJs(code);
   if (l === "text" || l === "txt" || l === "plain") return escapeHtml(code);
   return highlightPython(code);

@@ -80,13 +80,44 @@ const editorRows = computed(() => {
   return Math.min(Math.max(lines + 1, 5), 22);
 });
 
+const PYODIDE_CDN_URL = "https://cdn.jsdelivr.net/pyodide/v0.27.4/full/pyodide.js";
+
+function loadPyodideScript(): Promise<void> {
+  const w = window as any;
+  if (typeof w.loadPyodide === "function") return Promise.resolve();
+  if (w.__pyodideScriptPromise) return w.__pyodideScriptPromise;
+
+  w.__pyodideScriptPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${PYODIDE_CDN_URL}"]`);
+    if (existing) {
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener("error", () => reject(new Error("Pyodide 脚本加载失败，请检查网络连接")), {
+        once: true,
+      });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = PYODIDE_CDN_URL;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      w.__pyodideScriptPromise = undefined;
+      reject(new Error("Pyodide 脚本加载失败，请检查网络连接"));
+    };
+    document.head.appendChild(script);
+  });
+
+  return w.__pyodideScriptPromise;
+}
+
 async function getPyodide(): Promise<any> {
   const w = window as any;
   if (!w.__pyodidePromise) {
-    statusText.value = "首次加载 Python 引擎（约 2~4 秒）...";
+    statusText.value = "首次按需加载 Python 引擎（约 2~4 秒）...";
     w.__pyodidePromise = (async () => {
+      await loadPyodideScript();
       if (typeof w.loadPyodide !== "function") {
-        throw new Error("Python 引擎仍在加载中，请稍等 2 秒再点「▶ 运行 Python」");
+        throw new Error("Python 引擎初始化失败，请稍后重试");
       }
       return await w.loadPyodide();
     })();

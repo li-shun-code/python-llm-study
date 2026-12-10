@@ -7,7 +7,8 @@
   "scripts": {
     "docs:dev": "vuepress dev docs",
     "docs:build": "vuepress build docs",
-    "docs:clean-dev": "vuepress dev docs --clean-cache"
+    "docs:clean-dev": "vuepress dev docs --clean-cache",
+    "check:mermaid": "node scripts/check-mermaid.mjs"
   },
   "devDependencies": {
     "@vuepress/bundler-vite": "next",

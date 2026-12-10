@@ -71,6 +71,15 @@
     <div class="st-workspace">
       <!-- 左栏：20 关目录 -->
       <aside v-show="showLeft || mobilePane === 'nav'" :class="['st-left', { 'mobile-show': mobilePane === 'nav' }]">
+        <div class="st-left-prog">
+          <div class="st-left-prog-top">
+            <span>实验室进度</span>
+            <strong>{{ completedSceneCount }} / {{ totalScenes }}</strong>
+          </div>
+          <div class="st-left-prog-track">
+            <div class="st-left-prog-fill" :style="{ width: Math.round((completedSceneCount / totalScenes) * 100) + '%' }"></div>
+          </div>
+        </div>
         <nav class="st-nav-scroll">
           <div v-for="group in groupedScenes" :key="group.arc" class="st-arc-group">
             <div class="st-arc-title">{{ group.arc }}</div>
@@ -81,12 +90,21 @@
               :class="['st-step-item', { active: sc.id === currentScene.id }]"
               @click="selectScene(sc.id)"
             >
-              <span class="st-step-num">{{ sc.num }}</span>
+              <span :class="['st-step-num', { done: isSceneDone(sc.id) }]">
+                {{ isSceneDone(sc.id) ? "✓" : sc.num }}
+              </span>
               <div class="st-step-meta">
                 <div class="st-step-name">{{ sc.title }}</div>
                 <div class="st-step-cls">{{ sc.className }}</div>
               </div>
-              <span :class="['st-prio-dot', sc.priority.startsWith('A') ? 'a' : 'b']">
+              <span
+                v-if="sceneProgress[sc.id]?.quizPassed"
+                class="st-done-dot"
+                title="本关自测已全对"
+              >
+                通关
+              </span>
+              <span v-else :class="['st-prio-dot', sc.priority.startsWith('A') ? 'a' : 'b']">
                 {{ sc.priority.startsWith("A") ? "必" : "进" }}
               </span>
             </button>
@@ -157,12 +175,23 @@
               </div>
 
               <button
+                v-if="currentExtra"
+                type="button"
+                class="st-mini-btn st-ab-btn"
+                :disabled="isRunning"
+                title="用同一条问题连续运行「开启机制」与「翻车对照」"
+                @click="runABCompare"
+              >
+                ⚡ 对照
+              </button>
+
+              <button
                 type="button"
                 :class="['st-mini-btn', { active: showDebug }]"
-                title="展开或收起参数调节、执行流程图与倍速控制"
+                title="展开或收起系统提示词、运行参数、执行链路与倍速控制"
                 @click="showDebug = !showDebug"
               >
-                🎛️ 调试
+                🎛️ 参数与提示词
               </button>
 
               <button
@@ -178,7 +207,7 @@
             </div>
           </div>
 
-          <!-- 默认折叠的调试抽屉（参数 + 流程图 + 倍速 + 重置记忆） -->
+          <!-- 默认折叠的调试抽屉（运行时参数 + 系统提示词 + 旋钮 + 状态快照 + 流程图） -->
           <div v-if="showDebug" class="st-debug-drawer">
             <div class="st-debug-head">
               <span class="st-debug-sub">{{ currentScene.subtitle }}</span>
@@ -194,18 +223,63 @@
                   🔄 重置记忆
                 </button>
                 <button
-                  v-if="currentExtra && currentExtra.knobs.length"
                   type="button"
                   class="st-link-btn"
                   @click="resetKnobs"
                 >
-                  ↺ 恢复默认参数
+                  ↺ 恢复默认参数与提示词
                 </button>
               </div>
             </div>
 
-            <div v-if="currentExtra && currentExtra.knobs.length" class="st-knobs-grid">
-              <div v-for="knob in currentExtra.knobs" :key="knob.key" class="st-knob-card">
+            <!-- 运行时生效参数总览 -->
+            <div class="st-runtime-strip">
+              <span class="st-rt-pill">模式：{{ runMode === 'real' && hasRealConfig ? `真模型 (${modelCfg.model})` : 'JS 沙盒模拟' }}</span>
+              <span class="st-rt-pill">temperature={{ effectiveTemperature }}</span>
+              <span v-if="knobValues.maxTokens !== undefined" class="st-rt-pill">max_tokens={{ knobValues.maxTokens }}</span>
+              <span
+                v-if="currentScene.id === '03-json-guard'"
+                :class="['st-rt-pill', guardEnabled ? 'ok' : 'warn']"
+              >
+                response_format={{ guardEnabled ? 'json_object' : '未开启' }}
+              </span>
+              <span class="st-rt-pill">Key：{{ maskedApiKey }}</span>
+            </div>
+
+            <!-- 全 20 关统一的 System Prompt 查看与编辑面板 -->
+            <div class="st-sysprompt-box">
+              <div class="st-sysprompt-head">
+                <div class="st-sysprompt-title">
+                  <span>🧠 系统提示词（System Prompt）</span>
+                  <span :class="['st-run-badge', guardEnabled ? 'ok' : 'warn']">
+                    {{ guardEnabled ? '机制开启 · 生效中（可实时修改）' : '翻车对照 · 已退化为裸 Prompt' }}
+                  </span>
+                </div>
+                <button
+                  v-if="guardEnabled && isSystemPromptModified"
+                  type="button"
+                  class="st-link-btn"
+                  @click="resetSystemPrompt"
+                >
+                  ↺ 恢复本关默认
+                </button>
+              </div>
+              <textarea
+                v-if="guardEnabled"
+                v-model="customSystemPrompt"
+                rows="3"
+                class="st-sysprompt-input"
+                :disabled="isRunning"
+                placeholder="输入本关发给大模型的 system prompt..."
+              ></textarea>
+              <div v-else class="st-sysprompt-readonly">
+                <code>{{ BARE_SYSTEM_PROMPT }}</code>
+                <span class="st-sysprompt-hint">当前处于「🚨 翻车对照」，已剥离本关业务约束与格式要求；切回「🛡️ 开启」即可恢复并编辑完整 System Prompt。</span>
+              </div>
+            </div>
+
+            <div v-if="visibleKnobs.length" class="st-knobs-grid">
+              <div v-for="knob in visibleKnobs" :key="knob.key" class="st-knob-card">
                 <div class="st-knob-top">
                   <label :for="'st-knob-' + knob.key">{{ knob.label }}</label>
                   <span v-if="knob.type === 'range'" class="st-knob-val">
@@ -245,6 +319,11 @@
                 <div v-if="knob.tip" class="st-knob-tip">{{ knob.tip }}</div>
               </div>
             </div>
+
+            <details v-if="isStatefulScene" class="st-state-preview">
+              <summary>🧠 实时记忆 / 画像状态快照（{{ memoryBadgeText }}）</summary>
+              <pre class="st-state-code"><code v-html="highlightCode(liveStateSnapshot, 'json')"></code></pre>
+            </details>
 
             <div class="st-pipeline">
               <div class="st-pipe-head">
@@ -323,26 +402,50 @@
               <div class="st-msg-row assistant">
                 <div class="st-bot-avatar" :title="currentScene.className">🤖</div>
                 <div class="st-bot-col">
-                  <!-- 执行轨迹默认收缩 -->
+                  <!-- 执行轨迹与请求/响应报文检查器 -->
                   <div class="st-trace-box">
-                    <button
-                      type="button"
-                      class="st-trace-toggle"
-                      @click="rec.traceOpen = !rec.traceOpen"
-                    >
-                      <span class="st-trace-arrow">{{ rec.traceOpen ? "▾" : "▸" }}</span>
-                      <span class="st-trace-title">
-                        {{
-                          isRunning && recIdx === runRecords.length - 1 && !rec.answer
-                            ? `正在执行（${rec.trace.length} 步）...`
-                            : `执行轨迹（${rec.trace.length} 步 · ${rec.totalMs}ms）`
-                        }}
-                      </span>
-                      <span :class="['st-run-badge', rec.guardEnabled ? 'ok' : 'warn']">
-                        {{ rec.guardEnabled ? "机制开启" : "翻车对照" }}
-                      </span>
-                      <span class="st-run-mode">{{ rec.modeLabel }}</span>
-                    </button>
+                    <div class="st-trace-actions">
+                      <button
+                        type="button"
+                        class="st-trace-toggle"
+                        @click="rec.traceOpen = !rec.traceOpen"
+                      >
+                        <span class="st-trace-arrow">{{ rec.traceOpen ? "▾" : "▸" }}</span>
+                        <span class="st-trace-title">
+                          {{
+                            isRunning && recIdx === runRecords.length - 1 && !rec.answer
+                              ? `正在执行（${rec.trace.length} 步）...`
+                              : `执行轨迹（${rec.trace.length} 步 · ${rec.totalMs}ms）`
+                          }}
+                        </span>
+                        <span :class="['st-run-badge', rec.guardEnabled ? 'ok' : 'warn']">
+                          {{ rec.guardEnabled ? "机制开启" : "翻车对照" }}
+                        </span>
+                        <span class="st-run-mode">{{ rec.modeLabel }}</span>
+                      </button>
+
+                      <button
+                        v-if="rec.exchanges.length > 0"
+                        type="button"
+                        :class="[
+                          'st-trace-toggle',
+                          'st-inspect-btn',
+                          { active: rec.inspectOpen, err: !rec.exchanges[rec.exchanges.length - 1].response.ok },
+                        ]"
+                        title="查看完整请求参数与响应结果（API Key 已自动脱敏隐藏）"
+                        @click="toggleInspect(rec)"
+                      >
+                        <span class="st-trace-arrow">{{ rec.inspectOpen ? "▾" : "▸" }}</span>
+                        <span>📦 请求/响应</span>
+                        <span v-if="rec.exchanges.length > 1" class="st-run-mode">{{ rec.exchanges.length }} 次</span>
+                        <span
+                          v-if="!rec.exchanges[rec.exchanges.length - 1].response.ok"
+                          class="st-run-badge warn"
+                        >
+                          HTTP {{ rec.exchanges[rec.exchanges.length - 1].response.status || 'ERR' }}
+                        </span>
+                      </button>
+                    </div>
 
                     <div v-if="rec.traceOpen" class="st-trace-panel">
                       <div v-for="(st, si) in rec.trace" :key="si" class="st-trace-row">
@@ -355,6 +458,50 @@
                           <div class="st-trace-detail">{{ st.detail }}</div>
                         </div>
                       </div>
+                    </div>
+
+                    <div v-if="rec.inspectOpen && getActiveExchange(rec)" class="st-inspect-panel">
+                      <div class="st-inspect-bar">
+                        <div v-if="rec.exchanges.length > 1" class="st-inspect-attempts">
+                          <button
+                            v-for="(ex, ei) in rec.exchanges"
+                            :key="ei"
+                            type="button"
+                            :class="['st-speed-btn', { active: rec.inspectIdx === ei }]"
+                            @click="rec.inspectIdx = ei"
+                          >
+                            #{{ ex.attempt }} {{ ex.label }}
+                          </button>
+                        </div>
+                        <div class="st-inspect-tabs">
+                          <button
+                            type="button"
+                            :class="['st-speed-btn', { active: rec.inspectTab === 'request' }]"
+                            @click="rec.inspectTab = 'request'"
+                          >
+                            📤 Request（密钥已隐藏）
+                          </button>
+                          <button
+                            type="button"
+                            :class="['st-speed-btn', { active: rec.inspectTab === 'response' }]"
+                            @click="rec.inspectTab = 'response'"
+                          >
+                            📥 Response（HTTP {{ getActiveExchange(rec)!.response.status || 'ERR' }} · {{ getActiveExchange(rec)!.response.latencyMs }}ms）
+                          </button>
+                        </div>
+                        <div class="st-inspect-right">
+                          <span :class="['st-run-badge', getActiveExchange(rec)!.response.ok ? 'ok' : 'warn']">
+                            {{ getActiveExchange(rec)!.simulated ? '沙盒等效报文' : '真实 HTTP 报文' }}
+                          </span>
+                          <button type="button" class="st-link-btn" @click="copyExchangeJson(rec)">
+                            {{ rec.copiedInspect ? '✅ 已复制' : '📋 复制脱敏 JSON' }}
+                          </button>
+                        </div>
+                      </div>
+                      <div class="st-inspect-endpoint">
+                        <code>{{ getActiveExchange(rec)!.request.method }} {{ getActiveExchange(rec)!.request.url }}</code>
+                      </div>
+                      <pre class="st-inspect-code"><code v-html="formatExchangeJson(rec)"></code></pre>
                     </div>
                   </div>
 
@@ -387,22 +534,34 @@
             </div>
 
             <div class="st-chat-box">
-              <input
+              <textarea
+                ref="chatInputEl"
                 v-model="promptInput"
-                type="text"
+                rows="1"
                 class="st-chat-input"
-                :placeholder="`向 ${currentScene.className} 提问，按 Enter 发送...`"
+                :placeholder="`向 ${currentScene.className} 提问（Enter 发送，Shift+Enter 换行）...`"
                 :disabled="isRunning"
-                @keydown.enter="runCurrentScene"
-              />
+                @input="autoResizeInput"
+                @keydown="onInputKeydown"
+              ></textarea>
               <button
+                v-if="isRunning"
+                type="button"
+                class="st-send-btn stop"
+                title="停止生成"
+                @click="stopRunning"
+              >
+                ■
+              </button>
+              <button
+                v-else
                 type="button"
                 class="st-send-btn"
-                :disabled="isRunning || !promptInput.trim()"
-                :title="isRunning ? '生成中...' : '发送消息'"
+                :disabled="!promptInput.trim()"
+                title="发送消息"
                 @click="runCurrentScene"
               >
-                {{ isRunning ? "···" : "↑" }}
+                ↑
               </button>
             </div>
           </div>
@@ -424,7 +583,7 @@
             :class="['st-rtab', { active: rightTab === 'code' }]"
             @click="rightTab = 'code'"
           >
-            🐍 核心源码
+            💻 核心源码
           </button>
           <button
             v-if="currentExtra"
@@ -437,7 +596,7 @@
         </div>
 
         <div class="st-right-body">
-          <!-- 右栏 Tab 1：独立完整技术书式教程（精讲 / 八股 / 自测） -->
+          <!-- 右栏 Tab 1：去废话实战速查教程（核心手册 / 问答 / 自测） -->
           <div v-if="rightTab === 'tutorial' && currentTutorial" class="st-book-pane">
             <div class="st-book-tabs">
               <button
@@ -445,14 +604,14 @@
                 :class="['st-btab', { active: tutorialSubTab === 'article' }]"
                 @click="tutorialSubTab = 'article'"
               >
-                📖 精讲
+                ⚡ 速查手册
               </button>
               <button
                 type="button"
                 :class="['st-btab', { active: tutorialSubTab === 'qa' }]"
                 @click="tutorialSubTab = 'qa'"
               >
-                📋 八股 <span class="st-btab-badge">{{ currentTutorial.interviewQAs.length }}</span>
+                📋 问答 <span class="st-btab-badge">{{ currentTutorial.interviewQAs.length }}</span>
               </button>
               <button
                 type="button"
@@ -463,25 +622,16 @@
               </button>
             </div>
 
-            <!-- 子页 1：精讲正文 -->
+            <!-- 子页 1：直给本质的实战速查（无煽情铺垫，直接给机制、数据流、参数表、代码行与红线） -->
             <div v-if="tutorialSubTab === 'article'" class="st-doc-flow">
               <div class="st-book-summary">
-                <div class="st-book-summary-tag">Step {{ currentScene.num }} · 一句话定位</div>
-                <p>{{ currentTutorial.summary }}</p>
+                <div class="st-book-summary-tag">Step {{ currentScene.num }} · 核心机制</div>
+                <p><strong>{{ currentTutorial.summary }}</strong></p>
+                <p class="st-book-mech">{{ currentTutorial.principle }}</p>
               </div>
 
               <section class="st-doc-block">
-                <h3>1. 真实痛点：为什么需要这一关</h3>
-                <p>{{ currentTutorial.whyItMatters }}</p>
-              </section>
-
-              <section class="st-doc-block">
-                <h3>2. 底层原理</h3>
-                <p>{{ currentTutorial.principle }}</p>
-              </section>
-
-              <section class="st-doc-block">
-                <h3>3. 执行链路拆解</h3>
+                <h3>1. 执行链路与数据流</h3>
                 <ol class="st-flow-list">
                   <li v-for="(item, idx) in currentTutorial.flowBreakdown" :key="idx">
                     <strong>{{ item.step }}</strong>
@@ -491,7 +641,7 @@
               </section>
 
               <section class="st-doc-block">
-                <h3>4. {{ currentTutorial.compareTitle }}</h3>
+                <h3>2. {{ currentTutorial.compareTitle }}</h3>
                 <div class="st-compare-wrap">
                   <table class="st-compare-table">
                     <thead>
@@ -511,7 +661,7 @@
               </section>
 
               <section class="st-doc-block">
-                <h3>5. 关键代码拆解</h3>
+                <h3>3. 关键代码行</h3>
                 <div class="st-hl-list">
                   <div v-for="(hl, idx) in currentTutorial.codeHighlights" :key="idx" class="st-hl-card">
                     <pre class="st-hl-code"><code v-html="highlightCode(hl.code, 'python')"></code></pre>
@@ -521,7 +671,7 @@
               </section>
 
               <section class="st-doc-block">
-                <h3>6. 生产避坑清单</h3>
+                <h3>4. 避坑红线</h3>
                 <ul class="st-doc-ul">
                   <li v-for="(pit, idx) in currentTutorial.pitfalls" :key="idx">{{ pit }}</li>
                 </ul>
@@ -594,17 +744,27 @@
             </div>
           </div>
 
-          <!-- 右栏 Tab 2：核心 Python MVP 源码 -->
+          <!-- 右栏 Tab 2：多语言核心 MVP 源码（Python / Java / JavaScript） -->
           <div v-else-if="rightTab === 'code'" class="st-code-pane">
             <div class="st-code-top">
-              <span>{{ currentScene.className }} · 最小可运行参考代码</span>
+              <div class="st-lang-seg" role="group" aria-label="源码语言切换">
+                <button
+                  v-for="lang in CODE_LANGS"
+                  :key="lang.key"
+                  type="button"
+                  :class="['st-lang-btn', { active: codeLang === lang.key }]"
+                  @click="setCodeLang(lang.key)"
+                >
+                  {{ lang.label }}
+                </button>
+              </div>
               <button type="button" class="st-mini-btn" @click="copyCode">
                 {{ copied ? "✅ 已复制" : "📋 复制" }}
               </button>
             </div>
-            <pre class="st-code-box"><code v-html="highlightCode(currentScene.pythonCode, 'python')"></code></pre>
+            <pre class="st-code-box"><code v-html="highlightCode(activeSourceCode, codeLang)"></code></pre>
             <p class="st-code-note">
-              💡 这段代码展示了生产级最小实现骨架，可直接复制到本地 Python 环境运行；想在浏览器里零配置动手练习，请点上方「🧪 改 Bug 挑战」。
+              {{ currentScene.className }} · {{ activeLangMeta.note }}；浏览器零配置动手改代码请切「🧪 改 Bug 挑战」。
             </p>
           </div>
 
@@ -669,8 +829,11 @@
             <input v-model="modelCfg.model" type="text" placeholder="deepseek-chat" />
           </label>
           <label>
-            <span>API Key（留空则默认使用零 Key 本地 JS 沙盒）</span>
-            <input v-model="modelCfg.apiKey" type="password" placeholder="sk-..." />
+            <span class="st-key-lbl">
+              <span>API Key（留空则默认使用零 Key 本地 JS 沙盒）</span>
+              <code class="st-key-mask">已掩码：{{ maskedApiKey }}</code>
+            </span>
+            <input v-model="modelCfg.apiKey" type="password" placeholder="sk-..." autocomplete="off" />
           </label>
           <label>
             <span>默认温度 Temperature：<strong>{{ modelCfg.temperature }}</strong></span>
@@ -678,9 +841,21 @@
           </label>
         </div>
 
+        <div v-if="connTestMsg" :class="['st-backup-tip', connTestOk ? 'ok' : 'err']">
+          {{ connTestMsg }}
+        </div>
+
         <div class="st-modal-foot">
           <span class="st-modal-tip">直连本机 Ollama 需配置 <code>OLLAMA_ORIGINS=*</code></span>
           <div class="st-modal-actions">
+            <button
+              type="button"
+              class="st-mini-btn"
+              :disabled="!hasRealConfig || isTestingConn"
+              @click="handleTestConnection"
+            >
+              {{ isTestingConn ? '测试中...' : '🔌 测试连通性' }}
+            </button>
             <button type="button" class="st-mini-btn" @click="showConfigModal = false">取消</button>
             <button type="button" class="st-save-btn" @click="saveModelConfig">保存配置</button>
           </div>
@@ -733,15 +908,23 @@ import { withBase } from "vuepress/client";
 import { AGENT_SCENES, type AgentScene, type LabTraceStep } from "./agentLabData";
 import { AGENT_LAB_EXTRAS, type SceneLabExtra } from "./agentLabExtras";
 import { AGENT_LAB_TUTORIALS, type StepTutorial } from "./agentLabTutorials";
+import { AGENT_LAB_CODE_MULTI } from "./agentLabCodeMulti";
 import {
+  BARE_SYSTEM_PROMPT,
   buildDynamicMock,
   createEmptySessionState,
   executeRealBrowserFetch,
+  getEffectiveSystemPrompt,
+  maskApiKey,
   resolveSceneId,
+  testRealModelConnection,
+  type LabHttpExchange,
 } from "./agentLabEngine";
 import { downloadSiteBackup, importSiteBackupText } from "./siteDataBackup";
 import { highlightCode } from "./codeHighlight";
 import PythonRunner from "./PythonRunner.vue";
+
+type CodeLang = "python" | "java" | "js";
 
 interface RunRecord {
   id: number;
@@ -749,14 +932,33 @@ interface RunRecord {
   answer: string;
   trace: LabTraceStep[];
   traceOpen: boolean;
+  exchanges: LabHttpExchange[];
+  inspectOpen: boolean;
+  inspectTab: "request" | "response";
+  inspectIdx: number;
+  copiedInspect: boolean;
   guardEnabled: boolean;
   modeLabel: string;
   totalMs: number;
 }
 
+interface SceneProgressEntry {
+  tried?: boolean;
+  quizAnswers?: Record<number, number>;
+  quizPassed?: boolean;
+}
+
 const STUDIO_CFG_KEY = "py_llm_study_toy_lab_cfg_v1";
 const STUDIO_THEME_KEY = "py_llm_study_toy_theme_v1";
+const STUDIO_PROGRESS_KEY = "py_llm_study_toy_studio_progress_v1";
+const STUDIO_CODE_LANG_KEY = "py_llm_study_toy_code_lang_v1";
 const totalScenes = AGENT_SCENES.length;
+
+const CODE_LANGS: { key: CodeLang; label: string; note: string }[] = [
+  { key: "python", label: "🐍 Python", note: "Python 3.10+ 最小可运行实现" },
+  { key: "java", label: "☕ Java", note: "JDK 17+ 标准库 / OpenAI 兼容实现" },
+  { key: "js", label: "⚡ JS", note: "Node 18+ / ES2022 原生 fetch 实现" },
+];
 
 const isDark = ref(false);
 const showLeft = ref(true);
@@ -770,8 +972,10 @@ const backupFeedbackOk = ref(true);
 const mobilePane = ref<"nav" | "play" | "doc">("play");
 const rightTab = ref<"tutorial" | "code" | "challenge">("tutorial");
 const tutorialSubTab = ref<"article" | "qa" | "quiz">("article");
+const codeLang = ref<CodeLang>("python");
 const openQaIdx = ref<number | null>(0);
 const quizAnswers = reactive<Record<number, number>>({});
+const sceneProgress = reactive<Record<string, SceneProgressEntry>>({});
 
 const currentSceneId = ref<string>(AGENT_SCENES[0].id);
 const runMode = ref<"mock" | "real">("mock");
@@ -787,8 +991,15 @@ const showHint = ref<boolean>(false);
 const showSolution = ref<boolean>(false);
 const runRecords = ref<RunRecord[]>([]);
 const feedEl = ref<HTMLElement | null>(null);
+const chatInputEl = ref<HTMLTextAreaElement | null>(null);
+let activeAbortController: AbortController | null = null;
+let activeRunToken = 0;
 const knobValues = reactive<Record<string, any>>({});
 const sessionState = reactive(createEmptySessionState());
+const customSystemPrompt = ref<string>("");
+const isTestingConn = ref(false);
+const connTestMsg = ref("");
+const connTestOk = ref(true);
 
 const modelCfg = reactive({
   baseUrl: "https://api.deepseek.com/v1",
@@ -805,6 +1016,7 @@ const SPEEDS = [
 
 const currentSpeed = computed(() => SPEEDS.find((s) => s.key === speedKey.value) || SPEEDS[1]);
 const hasRealConfig = computed(() => Boolean(modelCfg.apiKey.trim() && modelCfg.baseUrl.trim() && modelCfg.model.trim()));
+const maskedApiKey = computed(() => maskApiKey(modelCfg.apiKey));
 
 const currentIndex = computed(() => {
   const idx = AGENT_SCENES.findIndex((s) => s.id === currentSceneId.value);
@@ -812,6 +1024,26 @@ const currentIndex = computed(() => {
 });
 const currentScene = computed<AgentScene>(() => AGENT_SCENES[currentIndex.value]);
 const currentExtra = computed<SceneLabExtra | undefined>(() => AGENT_LAB_EXTRAS[currentScene.value.id]);
+const visibleKnobs = computed(() =>
+  (currentExtra.value?.knobs || []).filter((k) => k.key !== "systemPrompt")
+);
+const isSystemPromptModified = computed(
+  () => customSystemPrompt.value.trim() !== currentScene.value.realSystemPrompt.trim()
+);
+const effectiveTemperature = computed(() =>
+  knobValues.temperature !== undefined
+    ? Number(knobValues.temperature)
+    : guardEnabled.value
+      ? modelCfg.temperature
+      : 1.1
+);
+const activeLangMeta = computed(() => CODE_LANGS.find((l) => l.key === codeLang.value) || CODE_LANGS[0]);
+const activeSourceCode = computed(() => {
+  if (codeLang.value === "python") return currentScene.value.pythonCode;
+  const multi = AGENT_LAB_CODE_MULTI[currentScene.value.id];
+  if (!multi) return currentScene.value.pythonCode;
+  return codeLang.value === "java" ? multi.java : multi.js;
+});
 const currentTutorial = computed<StepTutorial | undefined>(() => AGENT_LAB_TUTORIALS[currentScene.value.id]);
 const isStatefulScene = computed(
   () => currentScene.value.id === "04-memory-window" || currentScene.value.id === "05-long-term-memory"
@@ -824,6 +1056,23 @@ const memoryBadgeText = computed(() => {
     return `🧠 画像 ${Object.keys(sessionState.userProfile).length} 项`;
   }
   return "";
+});
+const liveStateSnapshot = computed(() => {
+  if (currentScene.value.id === "04-memory-window") {
+    return JSON.stringify(
+      { windowSize: knobValues.windowSize ?? 4, historyTurns: Math.floor(sessionState.chatHistory.length / 2), chatHistory: sessionState.chatHistory },
+      null,
+      2
+    );
+  }
+  if (currentScene.value.id === "05-long-term-memory") {
+    return JSON.stringify(
+      { userProfile: sessionState.userProfile, recentTurns: sessionState.profileHistory.length },
+      null,
+      2
+    );
+  }
+  return "{}";
 });
 
 const groupedScenes = computed(() => {
@@ -845,6 +1094,17 @@ function navigateTo(path: string) {
   router.push(path);
 }
 
+function setCodeLang(lang: CodeLang) {
+  codeLang.value = lang;
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(STUDIO_CODE_LANG_KEY, lang);
+    } catch {
+      // 忽略
+    }
+  }
+}
+
 function clearSessionState() {
   sessionState.chatHistory.splice(0, sessionState.chatHistory.length);
   Object.keys(sessionState.userProfile).forEach((k) => delete sessionState.userProfile[k]);
@@ -858,6 +1118,10 @@ function resetSessionMemory() {
   activeStepHint.value = "🔄 已重置本关记忆与画像，可以重新开始多轮对话";
 }
 
+function resetSystemPrompt() {
+  customSystemPrompt.value = getEffectiveSystemPrompt(currentScene.value, true);
+}
+
 function resetKnobs() {
   Object.keys(knobValues).forEach((k) => delete knobValues[k]);
   if (currentExtra.value) {
@@ -865,6 +1129,7 @@ function resetKnobs() {
       knobValues[k.key] = k.defaultValue;
     }
   }
+  resetSystemPrompt();
 }
 
 function syncFromHash() {
@@ -897,18 +1162,92 @@ function selectScene(id: string) {
   }
 }
 
+const completedSceneCount = computed(
+  () => AGENT_SCENES.filter((s) => Boolean(sceneProgress[s.id]?.tried || sceneProgress[s.id]?.quizPassed)).length
+);
+
+function isSceneDone(id: string): boolean {
+  return Boolean(sceneProgress[id]?.tried || sceneProgress[id]?.quizPassed);
+}
+
+function saveProgress() {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STUDIO_PROGRESS_KEY, JSON.stringify(sceneProgress));
+  } catch {
+    // 忽略隐私模式或存储受限
+  }
+}
+
+function restoreSceneQuiz(id: string) {
+  Object.keys(quizAnswers).forEach((k) => delete quizAnswers[Number(k)]);
+  const saved = sceneProgress[id]?.quizAnswers;
+  if (saved) {
+    Object.entries(saved).forEach(([k, v]) => {
+      quizAnswers[Number(k)] = Number(v);
+    });
+  }
+}
+
+function markSceneTried(id: string) {
+  if (!sceneProgress[id]) sceneProgress[id] = {};
+  if (!sceneProgress[id].tried) {
+    sceneProgress[id].tried = true;
+    saveProgress();
+  }
+}
+
 function selectQuizOption(qIdx: number, optIdx: number) {
   quizAnswers[qIdx] = optIdx;
+  const id = currentScene.value.id;
+  if (!sceneProgress[id]) sceneProgress[id] = {};
+  sceneProgress[id].quizAnswers = { ...quizAnswers };
+  const quizzes = currentTutorial.value?.quizzes || [];
+  if (quizzes.length > 0 && quizzes.every((qz, idx) => quizAnswers[idx] === qz.answer)) {
+    sceneProgress[id].quizPassed = true;
+  }
+  saveProgress();
 }
 
 function resetQuiz() {
   Object.keys(quizAnswers).forEach((k) => delete quizAnswers[Number(k)]);
+  const id = currentScene.value.id;
+  if (sceneProgress[id]) {
+    sceneProgress[id].quizAnswers = {};
+    sceneProgress[id].quizPassed = false;
+    saveProgress();
+  }
+}
+
+function autoResizeInput() {
+  const el = chatInputEl.value;
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+}
+
+function onInputKeydown(e: KeyboardEvent) {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    runCurrentScene();
+  }
+}
+
+function stopRunning() {
+  activeRunToken++;
+  if (activeAbortController) {
+    activeAbortController.abort();
+    activeAbortController = null;
+  }
+  isRunning.value = false;
+  activeStepHint.value = "⏹ 已手动停止生成";
 }
 
 watch(
   currentSceneId,
-  () => {
+  (id) => {
     promptInput.value = "";
+    nextTick(autoResizeInput);
     runRecords.value = [];
     activeFlowIdx.value = -1;
     activeStepHint.value = "";
@@ -919,7 +1258,7 @@ watch(
     showDebug.value = false;
     tutorialSubTab.value = "article";
     openQaIdx.value = 0;
-    resetQuiz();
+    restoreSceneQuiz(id);
     clearSessionState();
     resetKnobs();
   },
@@ -934,6 +1273,7 @@ function toggleTheme() {
 }
 
 function applyPreset(name: string) {
+  connTestMsg.value = "";
   if (name === "deepseek") {
     modelCfg.baseUrl = "https://api.deepseek.com/v1";
     modelCfg.model = "deepseek-chat";
@@ -952,11 +1292,27 @@ function applyPreset(name: string) {
   }
 }
 
+async function handleTestConnection() {
+  if (!hasRealConfig.value || isTestingConn.value) return;
+  isTestingConn.value = true;
+  connTestMsg.value = "";
+  try {
+    const res = await testRealModelConnection(modelCfg);
+    connTestOk.value = res.ok;
+    connTestMsg.value = res.ok
+      ? `✅ 连通成功（${res.latencyMs}ms）：${res.message}`
+      : `❌ 连通失败（${res.latencyMs}ms）：${res.message}`;
+  } finally {
+    isTestingConn.value = false;
+  }
+}
+
 function saveModelConfig() {
   if (typeof window !== "undefined") {
     localStorage.setItem(STUDIO_CFG_KEY, JSON.stringify(modelCfg));
   }
   runMode.value = hasRealConfig.value ? "real" : "mock";
+  connTestMsg.value = "";
   showConfigModal.value = false;
 }
 
@@ -1028,24 +1384,62 @@ function runWithPrompt(p: string) {
   runCurrentScene();
 }
 
-async function runCurrentScene() {
-  const text = promptInput.value.trim();
-  if (!text || isRunning.value) return;
+function getActiveExchange(rec: RunRecord): LabHttpExchange | null {
+  if (!rec.exchanges.length) return null;
+  const idx = Math.min(Math.max(0, rec.inspectIdx), rec.exchanges.length - 1);
+  return rec.exchanges[idx] || null;
+}
 
-  promptInput.value = "";
-  isRunning.value = true;
-  lastRunGuard.value = guardEnabled.value;
+function toggleInspect(rec: RunRecord) {
+  rec.inspectOpen = !rec.inspectOpen;
+  if (rec.inspectOpen && rec.exchanges.length > 0) {
+    rec.inspectIdx = rec.exchanges.length - 1;
+  }
+}
+
+function getExchangeRawJson(rec: RunRecord): string {
+  const ex = getActiveExchange(rec);
+  if (!ex) return "{}";
+  const payload =
+    rec.inspectTab === "request"
+      ? { method: ex.request.method, url: ex.request.url, headers: ex.request.headers, body: ex.request.body }
+      : { status: ex.response.status, ok: ex.response.ok, latencyMs: ex.response.latencyMs, body: ex.response.body };
+  return JSON.stringify(payload, null, 2);
+}
+
+function formatExchangeJson(rec: RunRecord): string {
+  return highlightCode(getExchangeRawJson(rec), "json");
+}
+
+async function copyExchangeJson(rec: RunRecord) {
+  if (typeof navigator === "undefined" || !navigator.clipboard) return;
+  try {
+    await navigator.clipboard.writeText(getExchangeRawJson(rec));
+    rec.copiedInspect = true;
+    setTimeout(() => (rec.copiedInspect = false), 1500);
+  } catch {
+    // 忽略
+  }
+}
+
+async function executeSingleTurn(text: string, useGuard: boolean, runToken: number): Promise<boolean> {
+  lastRunGuard.value = useGuard;
   activeFlowIdx.value = 0;
 
   const sc = currentScene.value;
   const flowCount = sc.flowSteps.length;
   const record = reactive<RunRecord>({
-    id: Date.now(),
+    id: Date.now() + Math.floor(Math.random() * 1000),
     prompt: text,
     answer: "",
     trace: [],
     traceOpen: false,
-    guardEnabled: guardEnabled.value,
+    exchanges: [],
+    inspectOpen: false,
+    inspectTab: "request",
+    inspectIdx: 0,
+    copiedInspect: false,
+    guardEnabled: useGuard,
     modeLabel: runMode.value === "real" && hasRealConfig.value ? `直连 ${modelCfg.model}` : "JS 沙盒",
     totalMs: 0,
   });
@@ -1054,14 +1448,29 @@ async function runCurrentScene() {
 
   try {
     if (runMode.value === "real" && hasRealConfig.value) {
+      const controller = new AbortController();
+      activeAbortController = controller;
       const res = await executeRealBrowserFetch({
         sc,
         text,
-        guardEnabled: guardEnabled.value,
+        guardEnabled: useGuard,
         knobValues,
+        customSystemPrompt: customSystemPrompt.value,
         modelCfg,
         state: sessionState,
+        signal: controller.signal,
+        onToken: (delta) => {
+          if (runToken !== activeRunToken) return;
+          record.answer += delta;
+          scrollFeedBottom();
+        },
+        onExchange: (ex) => {
+          if (runToken !== activeRunToken) return;
+          record.exchanges.push(ex);
+          record.inspectIdx = record.exchanges.length - 1;
+        },
         onStep: (step, flowIdx, hint) => {
+          if (runToken !== activeRunToken) return;
           record.trace.push(step);
           record.totalMs += step.ms;
           activeFlowIdx.value = flowIdx;
@@ -1069,23 +1478,34 @@ async function runCurrentScene() {
           scrollFeedBottom();
         },
       });
+      if (runToken !== activeRunToken) return false;
       record.answer = res.answer;
       record.totalMs = res.totalMs;
+      if (res.exchanges.length > record.exchanges.length) {
+        record.exchanges = res.exchanges;
+        record.inspectIdx = Math.max(0, res.exchanges.length - 1);
+      }
       activeFlowIdx.value = flowCount;
-      activeStepHint.value = "✅ 回复完成（点击消息上方「执行轨迹」可展开查看细节）";
+      activeStepHint.value = "✅ 回复完成（点击消息上方「执行轨迹」或「📦 请求/响应」查看完整细节）";
+      markSceneTried(sc.id);
       scrollFeedBottom();
-      return;
+      return true;
     }
 
-    const { trace, answer } = buildDynamicMock(
+    const { trace, answer, exchanges } = buildDynamicMock(
       sc,
       currentExtra.value,
       text,
-      guardEnabled.value,
+      useGuard,
       knobValues,
-      sessionState
+      sessionState,
+      customSystemPrompt.value,
+      modelCfg
     );
+    record.exchanges = exchanges;
+    record.inspectIdx = Math.max(0, exchanges.length - 1);
     for (let i = 0; i < trace.length; i++) {
+      if (runToken !== activeRunToken) return false;
       const stepObj = trace[i];
       activeFlowIdx.value = Math.min(
         flowCount - 1,
@@ -1097,29 +1517,78 @@ async function runCurrentScene() {
       scrollFeedBottom();
       await new Promise((r) => setTimeout(r, currentSpeed.value.stepMs));
     }
+    if (runToken !== activeRunToken) return false;
 
     activeFlowIdx.value = flowCount;
     activeStepHint.value = "✍️ 正在流式生成答复...";
     let idx = 0;
     while (idx < answer.length) {
+      if (runToken !== activeRunToken) return false;
       const sp = currentSpeed.value;
       record.answer += answer.slice(idx, idx + sp.charStep);
       idx += sp.charStep;
       scrollFeedBottom();
       await new Promise((r) => setTimeout(r, sp.charMs));
     }
-    activeStepHint.value = "✅ 回复完成（点击消息上方「执行轨迹」可展开查看细节）";
+    activeStepHint.value = "✅ 回复完成（点击消息上方「执行轨迹」或「📦 请求/响应」查看完整细节）";
+    markSceneTried(sc.id);
+    return true;
   } catch (err: any) {
-    record.answer = `❌ 请求失败：${err?.message || String(err)}（请检查独立模型配置或切回 JS 沙盒）`;
+    if (err?.name === "AbortError") {
+      record.answer = record.answer ? `${record.answer}\n\n⏹ *（已停止生成）*` : "⏹ 已停止生成。";
+      return false;
+    }
+    record.answer = `❌ 请求失败：${err?.message || String(err)}（可点上方「📦 请求/响应」查看脱敏报文与错误详情）`;
+    return false;
   } finally {
-    isRunning.value = false;
+    activeAbortController = null;
+  }
+}
+
+async function runCurrentScene() {
+  const text = promptInput.value.trim();
+  if (!text || isRunning.value) return;
+
+  promptInput.value = "";
+  nextTick(autoResizeInput);
+  isRunning.value = true;
+  const runToken = ++activeRunToken;
+  try {
+    await executeSingleTurn(text, guardEnabled.value, runToken);
+  } finally {
+    if (runToken === activeRunToken) isRunning.value = false;
+  }
+}
+
+async function runABCompare() {
+  if (isRunning.value || !currentExtra.value) return;
+  const text = promptInput.value.trim() || currentScene.value.samplePrompts[0];
+  if (!text) return;
+
+  promptInput.value = "";
+  nextTick(autoResizeInput);
+  isRunning.value = true;
+  const runToken = ++activeRunToken;
+  const prevGuard = guardEnabled.value;
+  try {
+    guardEnabled.value = true;
+    const ok = await executeSingleTurn(text, true, runToken);
+    if (!ok || runToken !== activeRunToken) return;
+    guardEnabled.value = false;
+    await executeSingleTurn(text, false, runToken);
+    if (runToken === activeRunToken) {
+      activeStepHint.value = "⚡ A/B 对照完成：上方为「开启机制」，下方为「翻车对照」";
+    }
+  } finally {
+    guardEnabled.value = prevGuard;
+    if (runToken === activeRunToken) isRunning.value = false;
   }
 }
 
 async function copyCode() {
   if (typeof navigator === "undefined" || !navigator.clipboard) return;
   try {
-    await navigator.clipboard.writeText(currentScene.value.pythonCode);
+    await navigator.clipboard.writeText(activeSourceCode.value);
     copied.value = true;
     setTimeout(() => (copied.value = false), 1500);
   } catch {
@@ -1130,11 +1599,35 @@ async function copyCode() {
 function hydrateLocalData() {
   if (typeof window === "undefined") return;
   isDark.value = localStorage.getItem(STUDIO_THEME_KEY) === "dark";
+  const savedLang = localStorage.getItem(STUDIO_CODE_LANG_KEY);
+  if (savedLang === "python" || savedLang === "java" || savedLang === "js") {
+    codeLang.value = savedLang;
+  }
   try {
     const savedCfg = localStorage.getItem(STUDIO_CFG_KEY);
     if (savedCfg) Object.assign(modelCfg, JSON.parse(savedCfg));
+    const savedProg = localStorage.getItem(STUDIO_PROGRESS_KEY);
+    if (savedProg) {
+      const parsed = JSON.parse(savedProg);
+      if (parsed && typeof parsed === "object") {
+        Object.keys(sceneProgress).forEach((k) => delete sceneProgress[k]);
+        Object.assign(sceneProgress, parsed);
+        restoreSceneQuiz(currentSceneId.value);
+      }
+    }
   } catch {
     // 忽略
+  }
+}
+
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if (!e.altKey || isRunning.value) return;
+  if (e.key === "ArrowLeft" && currentIndex.value > 0) {
+    e.preventDefault();
+    selectScene(AGENT_SCENES[currentIndex.value - 1].id);
+  } else if (e.key === "ArrowRight" && currentIndex.value < AGENT_SCENES.length - 1) {
+    e.preventDefault();
+    selectScene(AGENT_SCENES[currentIndex.value + 1].id);
   }
 }
 
@@ -1165,13 +1658,16 @@ onMounted(() => {
     syncFromHash();
     window.addEventListener("hashchange", syncFromHash);
     window.addEventListener("site-config-imported", hydrateLocalData);
+    window.addEventListener("keydown", handleGlobalKeydown);
   }
 });
 
 onBeforeUnmount(() => {
+  stopRunning();
   if (typeof window !== "undefined") {
     window.removeEventListener("hashchange", syncFromHash);
     window.removeEventListener("site-config-imported", hydrateLocalData);
+    window.removeEventListener("keydown", handleGlobalKeydown);
   }
 });
 </script>
@@ -1413,10 +1909,53 @@ onBeforeUnmount(() => {
   justify-content: center;
   flex-shrink: 0;
 }
+.st-left-prog {
+  padding: 10px 12px 9px;
+  border-bottom: 1px solid var(--border-soft);
+  flex-shrink: 0;
+}
+.st-left-prog-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+.st-left-prog-top strong {
+  color: var(--accent);
+  font-family: ui-monospace, monospace;
+}
+.st-left-prog-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.st-left-prog-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+.st-step-num.done {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
+}
 .st-step-item.active .st-step-num { background: var(--accent); border-color: var(--accent); color: #ffffff; }
 .st-step-meta { flex: 1; min-width: 0; }
 .st-step-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-step-cls { font-size: 11px; color: var(--text-muted); font-family: ui-monospace, monospace; }
+.st-done-dot {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 5px;
+  flex-shrink: 0;
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
 .st-prio-dot {
   font-size: 10px;
   font-weight: 700;
@@ -1426,6 +1965,7 @@ onBeforeUnmount(() => {
 }
 .st-prio-dot.a { background: var(--accent-soft); color: var(--accent); }
 .st-prio-dot.b { background: var(--bg-subtle); color: var(--text-muted); }
+.st-ab-btn { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
 .st-left-foot {
   padding: 10px 12px;
   border-top: 1px solid var(--border-soft);
@@ -1937,10 +2477,10 @@ onBeforeUnmount(() => {
 
 .st-chat-box {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   padding: 6px 8px 6px 14px;
-  border-radius: 24px;
+  border-radius: 22px;
   border: 1px solid var(--border);
   background: var(--bg-subtle);
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
@@ -1953,12 +2493,18 @@ onBeforeUnmount(() => {
 .st-chat-input {
   flex: 1;
   min-width: 0;
-  height: 34px;
+  min-height: 34px;
+  max-height: 132px;
+  padding: 6px 0;
   border: none;
   background: transparent;
   color: var(--text-main);
+  font-family: inherit;
   font-size: 14px;
+  line-height: 1.45;
+  resize: none;
   outline: none;
+  overflow-y: auto;
 }
 .st-send-btn {
   width: 34px;
@@ -1975,6 +2521,10 @@ onBeforeUnmount(() => {
   cursor: pointer;
   flex-shrink: 0;
   transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.st-send-btn.stop {
+  background: var(--warn-text);
+  font-size: 12px;
 }
 .st-send-btn:hover:not(:disabled) { transform: scale(1.04); }
 .st-send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
@@ -2448,6 +2998,222 @@ onBeforeUnmount(() => {
 }
 .st-backup-tip.ok { background: var(--ok-bg); color: var(--ok-text); }
 .st-backup-tip.err { background: var(--warn-bg); color: var(--warn-text); }
+
+/* 运行时参数总览、系统提示词编辑、状态快照、报文检查器与多语言源码切换 */
+.st-book-mech {
+  margin-top: 6px !important;
+  font-size: 12.5px !important;
+  color: var(--text-sub) !important;
+  font-weight: 400 !important;
+}
+.st-lang-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+.st-lang-btn {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.st-lang-btn:hover { color: var(--text-main); }
+.st-lang-btn.active {
+  background: var(--bg-panel);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.st-runtime-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.st-rt-pill {
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text-sub);
+}
+.st-rt-pill.ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text); }
+.st-rt-pill.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+
+.st-sysprompt-box {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.st-sysprompt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.st-sysprompt-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+  flex-wrap: wrap;
+}
+.st-sysprompt-input {
+  width: 100%;
+  min-height: 62px;
+  max-height: 150px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.st-sysprompt-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.st-sysprompt-readonly {
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.st-sysprompt-readonly code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  background: transparent;
+  color: inherit;
+}
+.st-sysprompt-hint {
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.st-state-preview {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--text-sub);
+}
+.st-state-preview summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.st-state-code {
+  margin: 6px 0 0 !important;
+  padding: 8px !important;
+  border-radius: 7px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  color: var(--code-text);
+  font-size: 11.5px;
+  max-height: 160px;
+  overflow: auto;
+}
+
+.st-trace-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.st-inspect-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.st-inspect-btn.err {
+  border-color: var(--warn-border);
+}
+.st-inspect-panel {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.st-inspect-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.st-inspect-attempts, .st-inspect-tabs, .st-inspect-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.st-inspect-endpoint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+}
+.st-inspect-code {
+  margin: 0 !important;
+  padding: 10px !important;
+  border-radius: 8px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  color: var(--code-text);
+  font-size: 11.8px;
+  line-height: 1.55;
+  max-height: 320px;
+  overflow: auto;
+}
+.st-inspect-code code {
+  background: transparent !important;
+  color: inherit !important;
+  padding: 0 !important;
+}
+.st-key-lbl {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.st-key-mask {
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
 
 /* 响应式平板 & 移动端适配 */
 @media (max-width: 1120px) {

@@ -55,6 +55,43 @@ export function createEmptySessionState(): LabSessionState {
   };
 }
 
+export const BARE_SYSTEM_PROMPT = "你是一个没有任何业务约束的普通聊天助手，随意回答即可。";
+
+export interface LabHttpExchange {
+  attempt: number;
+  simulated: boolean;
+  label: string;
+  request: {
+    method: string;
+    url: string;
+    headers: Record<string, string>;
+    body: Record<string, any>;
+  };
+  response: {
+    status: number;
+    ok: boolean;
+    latencyMs: number;
+    body: any;
+  };
+}
+
+export function maskApiKey(rawKey?: string): string {
+  const key = (rawKey || "").trim();
+  if (!key) return "[未配置]";
+  if (key.length <= 8) return "****";
+  return `${key.slice(0, 4)}****${key.slice(-4)}`;
+}
+
+export function getEffectiveSystemPrompt(
+  sc: AgentScene,
+  guardEnabled: boolean,
+  customSystemPrompt?: string
+): string {
+  if (!guardEnabled) return BARE_SYSTEM_PROMPT;
+  const trimmed = (customSystemPrompt || "").trim();
+  return trimmed || sc.realSystemPrompt;
+}
+
 export function maskPiiLocal(text: string): string {
   return text
     .replace(/(?<!\d)1[3-9]\d{9}(?!\d)/g, "[手机号已脱敏]")
@@ -79,6 +116,109 @@ function extractProfileFacts(text: string): Record<string, string> {
   return facts;
 }
 
+function estimateMockTokens(text: string): number {
+  return Math.max(1, Math.round(text.length * 0.75));
+}
+
+function buildMockExchange(
+  sc: AgentScene,
+  text: string,
+  enabled: boolean,
+  knobValues: Record<string, any>,
+  historyBefore: ChatTurn[],
+  profileBefore: Record<string, string>,
+  answer: string,
+  trace: LabTraceStep[],
+  customSystemPrompt?: string,
+  modelCfg?: Partial<RealModelConfig>
+): LabHttpExchange {
+  const baseUrl = (modelCfg?.baseUrl || "https://api.deepseek.com/v1").replace(/\/+$/, "");
+  const model = modelCfg?.model || "deepseek-chat";
+  const temp =
+    knobValues.temperature !== undefined
+      ? Number(knobValues.temperature)
+      : enabled
+        ? Number(modelCfg?.temperature ?? 0.3)
+        : 1.1;
+
+  const outboundText =
+    enabled && (sc.id === "18-harness-guardrails" || sc.id === "20-toy-harness-capstone")
+      ? maskPiiLocal(text)
+      : text;
+
+  let sysPrompt = getEffectiveSystemPrompt(sc, enabled, customSystemPrompt || knobValues.systemPrompt);
+  if (enabled && sc.id === "05-long-term-memory" && Object.keys(profileBefore).length) {
+    sysPrompt += `\n\n【用户长期画像】${JSON.stringify(profileBefore)}`;
+  }
+
+  const messages: { role: string; content: string }[] = [{ role: "system", content: sysPrompt }];
+  if (enabled && sc.id === "04-memory-window") {
+    const win = Number(knobValues.windowSize ?? 3);
+    const windowSlice = win <= 0 ? [] : historyBefore.slice(-(win * 2));
+    messages.push(...windowSlice);
+  }
+  messages.push({ role: "user", content: outboundText });
+
+  const requestBody: Record<string, any> = {
+    model,
+    temperature: temp,
+    messages,
+  };
+  if (knobValues.maxTokens !== undefined) {
+    requestBody.max_tokens = Number(knobValues.maxTokens);
+  }
+  if (enabled && sc.id === "03-json-guard") {
+    requestBody.response_format = { type: "json_object" };
+  }
+
+  const promptTokens = messages.reduce((sum, m) => sum + estimateMockTokens(m.content), 0);
+  const completionTokens = estimateMockTokens(answer);
+  const latencyMs = trace.reduce((sum, s) => sum + s.ms, 0);
+
+  return {
+    attempt: 1,
+    simulated: true,
+    label: enabled ? "沙盒等效请求（机制开启）" : "沙盒等效请求（翻车对照）",
+    request: {
+      method: "POST",
+      url: `${baseUrl}/chat/completions`,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer [沙盒模式 · 未发送真实密钥]",
+      },
+      body: requestBody,
+    },
+    response: {
+      status: 200,
+      ok: true,
+      latencyMs,
+      body: {
+        id: `chatcmpl-mock-${sc.num}`,
+        object: "chat.completion",
+        model,
+        simulated: true,
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", content: answer },
+            finish_reason: knobValues.maxTokens && Number(knobValues.maxTokens) <= 40 ? "length" : "stop",
+          },
+        ],
+        usage: {
+          prompt_tokens: promptTokens,
+          completion_tokens: completionTokens,
+          total_tokens: promptTokens + completionTokens,
+        },
+        lab_runtime: {
+          scene_id: sc.id,
+          guard_enabled: enabled,
+          knobs: { ...knobValues },
+        },
+      },
+    },
+  };
+}
+
 /** 纯前端 JS 动态仿真引擎（零网络、零第三方代理，支持真实多轮状态与 20 关全量参数联动） */
 export function buildDynamicMock(
   sc: AgentScene,
@@ -86,12 +226,32 @@ export function buildDynamicMock(
   text: string,
   enabled: boolean,
   knobValues: Record<string, any>,
-  state: LabSessionState
-): { trace: LabTraceStep[]; answer: string } {
+  state: LabSessionState,
+  customSystemPrompt?: string,
+  modelCfg?: Partial<RealModelConfig>
+): { trace: LabTraceStep[]; answer: string; exchanges: LabHttpExchange[] } {
+  const historyBefore = state.chatHistory.map((m) => ({ ...m }));
+  const profileBefore = { ...state.userProfile };
+
   if (!enabled && extra) {
+    const brokenTrace = extra.brokenTrace.map((t) => ({ ...t }));
     return {
-      trace: extra.brokenTrace.map((t) => ({ ...t })),
+      trace: brokenTrace,
       answer: extra.brokenAnswer,
+      exchanges: [
+        buildMockExchange(
+          sc,
+          text,
+          false,
+          knobValues,
+          historyBefore,
+          profileBefore,
+          extra.brokenAnswer,
+          brokenTrace,
+          customSystemPrompt,
+          modelCfg
+        ),
+      ],
     };
   }
 
@@ -128,7 +288,7 @@ export function buildDynamicMock(
     }
 
     case "02-prompt-layers": {
-      const sys = String(knobValues.systemPrompt || sc.realSystemPrompt);
+      const sys = getEffectiveSystemPrompt(sc, true, customSystemPrompt || knobValues.systemPrompt);
       trace[0].detail = `注入三层 System Prompt：「${sys.slice(0, 48)}${sys.length > 48 ? "..." : ""}」`;
       if (text.includes("股票") || text.includes("涨停") || text.includes("投资") || text.includes("基金")) {
         trace[1].detail = "检测到越界关键词「股票/投资」，命中【规则边界】直接拒答！";
@@ -668,7 +828,21 @@ export function buildDynamicMock(
     }
   }
 
-  return { trace, answer };
+  const exchanges = [
+    buildMockExchange(
+      sc,
+      text,
+      enabled,
+      knobValues,
+      historyBefore,
+      profileBefore,
+      answer,
+      trace,
+      customSystemPrompt,
+      modelCfg
+    ),
+  ];
+  return { trace, answer, exchanges };
 }
 
 export interface RealModelConfig {
@@ -678,21 +852,67 @@ export interface RealModelConfig {
   temperature: number;
 }
 
-/** 严格本机浏览器 JS 直连真模型（零第三方代理），按关卡真执行脱敏 / 多轮记忆 / JSON 重试 / 本地查库 */
+/** 轻量连通性测试（仅请求 1~5 个 token，严格脱敏） */
+export async function testRealModelConnection(
+  modelCfg: RealModelConfig
+): Promise<{ ok: boolean; latencyMs: number; message: string }> {
+  const endpoint = modelCfg.baseUrl.replace(/\/+$/, "") + "/chat/completions";
+  const t0 = performance.now();
+  try {
+    const resp = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${modelCfg.apiKey.trim()}`,
+      },
+      body: JSON.stringify({
+        model: modelCfg.model,
+        messages: [{ role: "user", content: "ping" }],
+        max_tokens: 8,
+        temperature: 0,
+      }),
+    });
+    const latencyMs = Math.max(1, Math.round(performance.now() - t0));
+    if (!resp.ok) {
+      let detail = `HTTP ${resp.status}`;
+      try {
+        const errData = await resp.json();
+        if (errData?.error?.message) detail += `：${errData.error.message}`;
+      } catch {
+        // 忽略
+      }
+      return { ok: false, latencyMs, message: `连接失败（${detail}）` };
+    }
+    return { ok: true, latencyMs, message: `✅ 连通成功！${modelCfg.model} 响应耗时 ${latencyMs}ms` };
+  } catch (err: any) {
+    const latencyMs = Math.max(1, Math.round(performance.now() - t0));
+    return { ok: false, latencyMs, message: `网络/跨域异常：${err?.message || String(err)}` };
+  }
+}
+
+/** 严格本机浏览器 JS 直连真模型（零第三方代理），支持 SSE 流式输出、完整脱敏请求/响应留痕、AbortSignal 中断 */
 export async function executeRealBrowserFetch(params: {
   sc: AgentScene;
   text: string;
   guardEnabled: boolean;
   knobValues: Record<string, any>;
+  customSystemPrompt?: string;
   modelCfg: RealModelConfig;
   state: LabSessionState;
+  signal?: AbortSignal;
+  onToken?: (delta: string) => void;
+  onExchange?: (ex: LabHttpExchange) => void;
   onStep: (step: LabTraceStep, flowIdx: number, hint: string) => void;
-}): Promise<{ answer: string; totalMs: number }> {
-  const { sc, text, guardEnabled, knobValues, modelCfg, state, onStep } = params;
+}): Promise<{ answer: string; totalMs: number; exchanges: LabHttpExchange[] }> {
+  const { sc, text, guardEnabled, knobValues, customSystemPrompt, modelCfg, state, signal, onToken, onExchange, onStep } = params;
   const endpoint = modelCfg.baseUrl.replace(/\/+$/, "") + "/chat/completions";
   const headers = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${modelCfg.apiKey.trim()}`,
+  };
+  const maskedHeaders = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${maskApiKey(modelCfg.apiKey)}`,
   };
   const temp =
     knobValues.temperature !== undefined
@@ -702,9 +922,14 @@ export async function executeRealBrowserFetch(params: {
         : 1.1;
 
   let totalMs = 0;
+  const exchanges: LabHttpExchange[] = [];
   const push = (step: LabTraceStep, flowIdx: number, hint: string) => {
     totalMs += step.ms;
     onStep(step, flowIdx, hint);
+  };
+  const recordExchange = (ex: LabHttpExchange) => {
+    exchanges.push(ex);
+    onExchange?.(ex);
   };
 
   // 1. 本地前置 PII 脱敏（第 18 / 20 关开启机制时，真正先在浏览器本地打码再发请求！）
@@ -724,9 +949,7 @@ export async function executeRealBrowserFetch(params: {
   }
 
   // 2. 本地工具查库增强（第 09 / 10 / 11 / 20 关开启机制时，先在本地 JS 查真订单注入上下文）
-  let sysPrompt = guardEnabled
-    ? String(knobValues.systemPrompt || sc.realSystemPrompt)
-    : "你是一个没有任何业务约束的普通聊天助手，随意回答即可。";
+  let sysPrompt = getEffectiveSystemPrompt(sc, guardEnabled, customSystemPrompt || knobValues.systemPrompt);
 
   if (guardEnabled && ["09-function-calling", "10-mcp-protocol", "11-react-loop", "20-toy-harness-capstone"].includes(sc.id)) {
     const m = outboundText.match(/ORD-\d{4}/i);
@@ -787,20 +1010,137 @@ export async function executeRealBrowserFetch(params: {
     `⚡ 正在由浏览器直连 ${modelCfg.model}...`
   );
 
-  // 5. 第 03 关开启机制时，真正执行 JSON 清洗 + 校验 + 自动重试闭环
-  const maxAttempts = guardEnabled && sc.id === "03-json-guard" ? Number(knobValues.maxRetries ?? 2) + 1 : 1;
+  // 5. 第 03 关开启机制时，真正执行 response_format=json_object + JSON 清洗 + 校验 + 自动重试闭环；其余关卡支持 SSE 流式输出
+  const isJsonGuard = guardEnabled && sc.id === "03-json-guard";
+  const maxAttempts = isJsonGuard ? Number(knobValues.maxRetries ?? 2) + 1 : 1;
+  const useStream = Boolean(onToken) && !isJsonGuard;
+  let useResponseFormat = isJsonGuard;
   let finalReply = "";
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const t0 = performance.now();
-    const payload: Record<string, any> = { model: modelCfg.model, temperature: temp, messages };
-    if (knobValues.maxTokens) payload.max_tokens = Number(knobValues.maxTokens);
+    const payload: Record<string, any> = {
+      model: modelCfg.model,
+      temperature: temp,
+      messages: messages.map((m) => ({ ...m })),
+      ...(useStream ? { stream: true } : {}),
+      ...(useResponseFormat ? { response_format: { type: "json_object" } } : {}),
+    };
+    if (knobValues.maxTokens !== undefined) payload.max_tokens = Number(knobValues.maxTokens);
 
-    const resp = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload) });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = await resp.json();
-    const reply = data.choices?.[0]?.message?.content || "（模型未返回内容）";
+    const resp = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload), signal });
+    const contentType = resp.headers.get("content-type") || "";
+
+    if (!resp.ok) {
+      const elapsed = Math.max(1, Math.round(performance.now() - t0));
+      let errBody: any = null;
+      let errMsg = `HTTP ${resp.status}`;
+      try {
+        const rawErr = await resp.text();
+        try {
+          errBody = JSON.parse(rawErr);
+          if (errBody?.error?.message) errMsg += `：${errBody.error.message}`;
+        } catch {
+          errBody = { raw: rawErr };
+          if (rawErr) errMsg += `：${rawErr.slice(0, 160)}`;
+        }
+      } catch {
+        errBody = { error: errMsg };
+      }
+      recordExchange({
+        attempt,
+        simulated: false,
+        label: `第 ${attempt} 次请求失败 (HTTP ${resp.status})`,
+        request: { method: "POST", url: endpoint, headers: { ...maskedHeaders }, body: payload },
+        response: { status: resp.status, ok: false, latencyMs: elapsed, body: errBody },
+      });
+      // 若部分模型不支持 response_format=json_object，自动降级去掉该字段重试一次
+      if (useResponseFormat && resp.status === 400 && attempt < maxAttempts) {
+        useResponseFormat = false;
+        push(
+          {
+            phase: "guard",
+            label: "降级去掉 response_format 重试",
+            detail: "当前模型不支持 response_format=json_object，已自动降级为纯 Prompt 约束重试。",
+            ms: 8,
+          },
+          2,
+          "🔄 当前模型不支持 json_object 参数，自动降级重试..."
+        );
+        continue;
+      }
+      throw new Error(errMsg);
+    }
+
+    let reply = "";
+    let responseSnapshot: any = null;
+
+    if (useStream && resp.body && contentType.includes("text/event-stream")) {
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buf = "";
+      let chunkCount = 0;
+      let streamId = "";
+      let finishReason: string | null = null;
+      let usage: any = undefined;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() || "";
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const dataStr = line.slice(5).trim();
+          if (!dataStr || dataStr === "[DONE]") continue;
+          try {
+            const parsed = JSON.parse(dataStr);
+            chunkCount++;
+            if (!streamId && parsed.id) streamId = parsed.id;
+            if (parsed.usage) usage = parsed.usage;
+            const choice = parsed.choices?.[0];
+            if (choice?.finish_reason) finishReason = choice.finish_reason;
+            const delta = choice?.delta?.content;
+            if (typeof delta === "string" && delta) {
+              reply += delta;
+              onToken?.(delta);
+            }
+          } catch {
+            // 忽略非 JSON 心跳行
+          }
+        }
+      }
+      if (!reply) reply = "（模型未返回内容）";
+      responseSnapshot = {
+        id: streamId || undefined,
+        object: "chat.completion.stream",
+        model: modelCfg.model,
+        stream_chunks: chunkCount,
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", content: reply },
+            finish_reason: finishReason || "stop",
+          },
+        ],
+        ...(usage ? { usage } : {}),
+      };
+    } else {
+      const data = await resp.json();
+      responseSnapshot = data;
+      reply = data.choices?.[0]?.message?.content || "（模型未返回内容）";
+      if (useStream) onToken?.(reply);
+    }
+
     const elapsed = Math.max(1, Math.round(performance.now() - t0));
+    recordExchange({
+      attempt,
+      simulated: false,
+      label: `第 ${attempt} 次直连 ${modelCfg.model}`,
+      request: { method: "POST", url: endpoint, headers: { ...maskedHeaders }, body: payload },
+      response: { status: resp.status, ok: true, latencyMs: elapsed, body: responseSnapshot },
+    });
 
     push(
       { phase: "action", label: `直连 ${modelCfg.model}（第 ${attempt} 次）`, detail: `耗时 ${elapsed}ms，返回 ${reply.length} 字`, ms: elapsed },
@@ -808,7 +1148,7 @@ export async function executeRealBrowserFetch(params: {
       `⚡ 第 ${attempt} 次响应完成（${elapsed}ms）`
     );
 
-    if (guardEnabled && sc.id === "03-json-guard") {
+    if (isJsonGuard) {
       const m = reply.match(/\{[\s\S]*\}/);
       try {
         if (!m) throw new Error("未找到 JSON 对象");
@@ -841,5 +1181,5 @@ export async function executeRealBrowserFetch(params: {
   }
 
   push({ phase: "answer", label: "真实模型闭环完成", detail: `总计输出 ${finalReply.length} 字`, ms: 6 }, sc.flowSteps.length, "✅ 浏览器直连真实模型完成！");
-  return { answer: finalReply, totalMs };
+  return { answer: finalReply, totalMs, exchanges };
 }

@@ -71,8 +71,21 @@ export interface LabHttpExchange {
     status: number;
     ok: boolean;
     latencyMs: number;
+    isStream?: boolean;
+    streaming?: boolean;
+    streamChunks?: string[];
     body: any;
   };
+}
+
+export interface LabExchangePatch {
+  status?: number;
+  ok?: boolean;
+  latencyMs?: number;
+  isStream?: boolean;
+  streaming?: boolean;
+  appendChunk?: string;
+  body?: any;
 }
 
 export function maskApiKey(rawKey?: string): string {
@@ -98,10 +111,103 @@ export function maskPiiLocal(text: string): string {
     .replace(/(?<!\d)\d{17}[\dXx](?!\d)/g, "[身份证已脱敏]");
 }
 
+/** 构造单条 OpenAI 兼容 SSE chunk 行 */
+export function makeSseChunkLine(params: {
+  id: string;
+  model: string;
+  delta: Record<string, any>;
+  finishReason?: string | null;
+}): string {
+  return `data: ${JSON.stringify({
+    id: params.id,
+    object: "chat.completion.chunk",
+    model: params.model,
+    choices: [
+      {
+        index: 0,
+        delta: params.delta,
+        finish_reason: params.finishReason ?? null,
+      },
+    ],
+  })}`;
+}
+
+/** 将文本 / 思考链 / 工具调用拆成标准 OpenAI SSE 流式行序列（含 data: [DONE]） */
+export function buildSseStreamChunks(params: {
+  id: string;
+  model: string;
+  content?: string;
+  reasoning?: string;
+  toolCalls?: any[];
+  finishReason?: string;
+  chunkSize?: number;
+}): string[] {
+  const { id, model, content, reasoning, toolCalls, finishReason, chunkSize = 14 } = params;
+  const lines: string[] = [
+    makeSseChunkLine({ id, model, delta: { role: "assistant", content: "" }, finishReason: null }),
+  ];
+
+  if (reasoning) {
+    for (let i = 0; i < reasoning.length; i += Math.max(8, chunkSize)) {
+      lines.push(
+        makeSseChunkLine({
+          id,
+          model,
+          delta: { reasoning_content: reasoning.slice(i, i + Math.max(8, chunkSize)) },
+          finishReason: null,
+        })
+      );
+    }
+  }
+
+  if (toolCalls && toolCalls.length > 0) {
+    lines.push(makeSseChunkLine({ id, model, delta: { tool_calls: toolCalls }, finishReason: null }));
+  }
+
+  if (content) {
+    for (let i = 0; i < content.length; i += Math.max(4, chunkSize)) {
+      lines.push(
+        makeSseChunkLine({
+          id,
+          model,
+          delta: { content: content.slice(i, i + Math.max(4, chunkSize)) },
+          finishReason: null,
+        })
+      );
+    }
+  }
+
+  lines.push(
+    makeSseChunkLine({
+      id,
+      model,
+      delta: {},
+      finishReason: finishReason || (toolCalls?.length ? "tool_calls" : "stop"),
+    })
+  );
+  lines.push("data: [DONE]");
+  return lines;
+}
+
 const ORDER_DB: Record<string, { item: string; status: string; amount: number; days: number }> = {
   "ORD-1001": { item: "蓝牙降噪耳机", status: "🚚 运输中（深圳转运中心）", amount: 299, days: 0 },
   "ORD-1002": { item: "纯棉圆领 T 恤", status: "📦 已签收（第 3 天）", amount: 129, days: 3 },
   "ORD-1005": { item: "机械键盘 Pro", status: "📦 已签收（售后处理中）", amount: 899, days: 2 },
+};
+
+const QUERY_ORDER_TOOL_SCHEMA = {
+  type: "function",
+  function: {
+    name: "query_order",
+    description: "按订单号查询实时商品、金额与物流状态",
+    parameters: {
+      type: "object",
+      properties: {
+        order_id: { type: "string", pattern: "^ORD-\\d{4}$", description: "订单号，如 ORD-1001" },
+      },
+      required: ["order_id"],
+    },
+  },
 };
 
 function extractProfileFacts(text: string): Record<string, string> {
@@ -116,24 +222,34 @@ function extractProfileFacts(text: string): Record<string, string> {
   return facts;
 }
 
-function estimateMockTokens(text: string): number {
-  return Math.max(1, Math.round(text.length * 0.75));
+interface MockExchangeDraft {
+  label: string;
+  messages: Record<string, any>[];
+  tools?: any[];
+  modelOverride?: string;
+  responseFormat?: any;
+  content?: string;
+  reasoning?: string;
+  toolCalls?: any[];
+  finishReason?: string;
+  latencyMs: number;
 }
 
-function buildMockExchange(
+function createMockExchanges(
   sc: AgentScene,
   text: string,
   enabled: boolean,
   knobValues: Record<string, any>,
   historyBefore: ChatTurn[],
   profileBefore: Record<string, string>,
+  profileAfter: Record<string, string>,
   answer: string,
   trace: LabTraceStep[],
   customSystemPrompt?: string,
   modelCfg?: Partial<RealModelConfig>
-): LabHttpExchange {
+): LabHttpExchange[] {
   const baseUrl = (modelCfg?.baseUrl || "https://api.deepseek.com/v1").replace(/\/+$/, "");
-  const model = modelCfg?.model || "deepseek-chat";
+  const defaultModel = modelCfg?.model || "deepseek-chat";
   const temp =
     knobValues.temperature !== undefined
       ? Number(knobValues.temperature)
@@ -146,80 +262,726 @@ function buildMockExchange(
       ? maskPiiLocal(text)
       : text;
 
-  let sysPrompt = getEffectiveSystemPrompt(sc, enabled, customSystemPrompt || knobValues.systemPrompt);
-  if (enabled && sc.id === "05-long-term-memory" && Object.keys(profileBefore).length) {
-    sysPrompt += `\n\n【用户长期画像】${JSON.stringify(profileBefore)}`;
-  }
+  const sysPrompt = getEffectiveSystemPrompt(sc, enabled, customSystemPrompt || knobValues.systemPrompt);
+  const totalTraceMs = Math.max(80, trace.reduce((sum, s) => sum + s.ms, 0));
+  const finishReasonDefault =
+    knobValues.maxTokens && Number(knobValues.maxTokens) <= 40 ? "length" : "stop";
 
-  const messages: { role: string; content: string }[] = [{ role: "system", content: sysPrompt }];
-  if (enabled && sc.id === "04-memory-window") {
-    const win = Number(knobValues.windowSize ?? 3);
-    const windowSlice = win <= 0 ? [] : historyBefore.slice(-(win * 2));
-    messages.push(...windowSlice);
-  }
-  messages.push({ role: "user", content: outboundText });
+  const toExchange = (draft: MockExchangeDraft, idx: number): LabHttpExchange => {
+    const model = draft.modelOverride || defaultModel;
+    const reqBody: Record<string, any> = {
+      model,
+      temperature: temp,
+      stream: true,
+      messages: draft.messages,
+    };
+    if (knobValues.maxTokens !== undefined) {
+      reqBody.max_tokens = Number(knobValues.maxTokens);
+    }
+    if (draft.tools && draft.tools.length) {
+      reqBody.tools = draft.tools;
+    }
+    if (draft.responseFormat) {
+      reqBody.response_format = draft.responseFormat;
+    }
 
-  const requestBody: Record<string, any> = {
-    model,
-    temperature: temp,
-    messages,
-  };
-  if (knobValues.maxTokens !== undefined) {
-    requestBody.max_tokens = Number(knobValues.maxTokens);
-  }
-  if (enabled && sc.id === "03-json-guard") {
-    requestBody.response_format = { type: "json_object" };
-  }
+    const chunkId = `chatcmpl-mock-${sc.num}-${idx + 1}`;
+    const streamChunks = buildSseStreamChunks({
+      id: chunkId,
+      model,
+      content: draft.content,
+      reasoning: draft.reasoning,
+      toolCalls: draft.toolCalls,
+      finishReason: draft.finishReason || finishReasonDefault,
+      chunkSize: 16,
+    });
 
-  const promptTokens = messages.reduce((sum, m) => sum + estimateMockTokens(m.content), 0);
-  const completionTokens = estimateMockTokens(answer);
-  const latencyMs = trace.reduce((sum, s) => sum + s.ms, 0);
-
-  return {
-    attempt: 1,
-    simulated: true,
-    label: enabled ? "沙盒等效请求（机制开启）" : "沙盒等效请求（翻车对照）",
-    request: {
-      method: "POST",
-      url: `${baseUrl}/chat/completions`,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer [沙盒模式 · 未发送真实密钥]",
+    return {
+      attempt: idx + 1,
+      simulated: true,
+      label: draft.label,
+      request: {
+        method: "POST",
+        url: `${baseUrl}/chat/completions`,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer [沙盒模式 · 未发送真实密钥]",
+        },
+        body: reqBody,
       },
-      body: requestBody,
-    },
-    response: {
-      status: 200,
-      ok: true,
-      latencyMs,
-      body: {
-        id: `chatcmpl-mock-${sc.num}`,
-        object: "chat.completion",
-        model,
-        simulated: true,
-        choices: [
-          {
-            index: 0,
-            message: { role: "assistant", content: answer },
-            finish_reason: knobValues.maxTokens && Number(knobValues.maxTokens) <= 40 ? "length" : "stop",
-          },
+      response: {
+        status: 200,
+        ok: true,
+        latencyMs: Math.max(30, Math.round(draft.latencyMs)),
+        isStream: true,
+        streaming: false,
+        streamChunks,
+        body: null,
+      },
+    };
+  };
+
+  if (!enabled) {
+    return [
+      toExchange(
+        {
+          label: "裸奔直连请求（翻车对照）",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: text },
+          ],
+          content: answer,
+          latencyMs: totalTraceMs,
+        },
+        0
+      ),
+    ];
+  }
+
+  const drafts: MockExchangeDraft[] = [];
+
+  switch (sc.id) {
+    case "03-json-guard": {
+      const retries = Number(knobValues.maxRetries ?? 2);
+      const badReply = `好的，我帮你解析好了，JSON 如下：\n{"intent": "refund", "reason": "${text.slice(0, 16)}"}`;
+      if (retries === 0) {
+        drafts.push({
+          label: "第 1 次请求（校验失败）",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+          ],
+          responseFormat: { type: "json_object" },
+          content: badReply,
+          latencyMs: 280,
+        });
+      } else {
+        drafts.push({
+          label: "初次请求（输出杂文校验失败）",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+          ],
+          responseFormat: { type: "json_object" },
+          content: badReply,
+          latencyMs: 180,
+        });
+        drafts.push({
+          label: "自动重试（携带报错自愈成功）",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+            { role: "assistant", content: badReply },
+            { role: "user", content: "JSON Schema 校验失败：包含多余自然语言且缺少 order_id / confidence，请仅返回合法纯 JSON。" },
+          ],
+          responseFormat: { type: "json_object" },
+          content: answer,
+          latencyMs: 220,
+        });
+      }
+      break;
+    }
+
+    case "04-memory-window": {
+      const win = Number(knobValues.windowSize ?? 3);
+      const windowSlice = win <= 0 ? [] : historyBefore.slice(-(win * 2));
+      drafts.push({
+        label: `携带最近 ${Math.floor(windowSlice.length / 2)} 轮滑窗历史请求`,
+        messages: [
+          { role: "system", content: sysPrompt },
+          ...windowSlice,
+          { role: "user", content: outboundText },
         ],
-        usage: {
-          prompt_tokens: promptTokens,
-          completion_tokens: completionTokens,
-          total_tokens: promptTokens + completionTokens,
-        },
-        lab_runtime: {
-          scene_id: sc.id,
-          guard_enabled: enabled,
-          knobs: { ...knobValues },
-        },
-      },
-    },
-  };
+        content: answer,
+        latencyMs: totalTraceMs,
+      });
+      break;
+    }
+
+    case "05-long-term-memory": {
+      const extracted = extractProfileFacts(outboundText);
+      const extractJson = JSON.stringify(extracted);
+      drafts.push({
+        label: "事实抽取（Fact Extraction）",
+        messages: [
+          { role: "system", content: "你是用户画像抽取器，请从用户发言中抽取快递偏好、过敏源、预算等结构化 JSON。" },
+          { role: "user", content: outboundText },
+        ],
+        responseFormat: { type: "json_object" },
+        content: Object.keys(extracted).length ? extractJson : '{"updates": {}}',
+        latencyMs: 95,
+      });
+      drafts.push({
+        label: "注入最新长期画像生成答复",
+        messages: [
+          {
+            role: "system",
+            content: `${sysPrompt}\n\n【用户长期画像】${JSON.stringify(Object.keys(profileAfter).length ? profileAfter : profileBefore)}`,
+          },
+          { role: "user", content: outboundText },
+        ],
+        content: answer,
+        latencyMs: 195,
+      });
+      break;
+    }
+
+    case "08-hybrid-agentic-rag": {
+      const agenticOn = knobValues.agenticRoute !== "off";
+      const isChitchat = text.includes("你好") || text.includes("天气") || text.includes("谢谢");
+      if (agenticOn) {
+        drafts.push({
+          label: "Agentic 路由与 Query 改写",
+          messages: [
+            { role: "system", content: "判断用户问题是否需要检索知识库；若需要，输出改写后的精准检索词 JSON。" },
+            { role: "user", content: outboundText },
+          ],
+          responseFormat: { type: "json_object" },
+          content: isChitchat
+            ? '{"needs_retrieval": false, "reason": "纯寒暄闲聊，跳过检索"}'
+            : `{"needs_retrieval": true, "rewritten_query": "${outboundText.slice(0, 24)} 规则 细则"}`,
+          latencyMs: 65,
+        });
+      }
+      drafts.push({
+        label: isChitchat && agenticOn ? "跳过检索直接轻量回复" : "注入 RRF+Rerank 精排证据作答",
+        messages: [
+          {
+            role: "system",
+            content:
+              isChitchat && agenticOn
+                ? sysPrompt
+                : `${sysPrompt}\n\n【精排 Top-1 证据】${trace[trace.length - 2]?.detail || "已命中高相关知识片段"}`,
+          },
+          { role: "user", content: outboundText },
+        ],
+        content: answer,
+        latencyMs: 210,
+      });
+      break;
+    }
+
+    case "09-function-calling": {
+      const strict = knobValues.strictSchema !== "loose";
+      const m = outboundText.match(/ORD-\d+/i);
+      const oid = m ? m[0].toUpperCase() : "ORD-1001";
+      const validFmt = /^ORD-\d{4}$/.test(oid);
+      if (strict && !validFmt) {
+        drafts.push({
+          label: "参数校验拦截提示",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+          ],
+          tools: [QUERY_ORDER_TOOL_SCHEMA],
+          content: answer,
+          latencyMs: 80,
+        });
+      } else {
+        const rec = ORDER_DB[oid];
+        const toolCall = {
+          index: 0,
+          id: "call_query_order_01",
+          type: "function",
+          function: { name: "query_order", arguments: JSON.stringify({ order_id: oid }) },
+        };
+        const obs = rec ? JSON.stringify({ order_id: oid, ...rec }) : JSON.stringify({ error: `未找到订单 ${oid}` });
+        drafts.push({
+          label: "工具决策（返回 tool_calls）",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+          ],
+          tools: [QUERY_ORDER_TOOL_SCHEMA],
+          toolCalls: [toolCall],
+          finishReason: "tool_calls",
+          latencyMs: 145,
+        });
+        drafts.push({
+          label: "携带 Tool 结果汇总答复",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+            { role: "assistant", content: null, tool_calls: [toolCall] },
+            { role: "tool", tool_call_id: "call_query_order_01", name: "query_order", content: obs },
+          ],
+          tools: [QUERY_ORDER_TOOL_SCHEMA],
+          content: answer,
+          latencyMs: 190,
+        });
+      }
+      break;
+    }
+
+    case "10-mcp-protocol": {
+      const srv = String(knobValues.mcpServer || "all");
+      const askWeather = text.includes("天气") || text.includes("列出");
+      const mcpTools: any[] = [
+        { type: "function", function: { name: "order.get_detail", description: "MCP order-server 查询订单详情" } },
+        { type: "function", function: { name: "order.track_logistics", description: "MCP order-server 查询物流轨迹" } },
+      ];
+      if (srv !== "order_only") {
+        mcpTools.push({
+          type: "function",
+          function: { name: "weather.get_forecast", description: "MCP weather-server 查询城市天气预报" },
+        });
+      }
+      if (askWeather && srv === "order_only") {
+        drafts.push({
+          label: "MCP 工具清单核验（缺少天气能力）",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+          ],
+          tools: mcpTools,
+          content: answer,
+          latencyMs: 130,
+        });
+      } else {
+        const fnName = askWeather ? "weather.get_forecast" : "order.get_detail";
+        const fnArgs = askWeather ? '{"city":"上海"}' : '{"order_id":"ORD-1001"}';
+        const obs = askWeather
+          ? '{"content":[{"type":"text","text":"上海明日多云，16°C~23°C，东南风 3 级"}]}'
+          : JSON.stringify({ order_id: "ORD-1001", ...ORDER_DB["ORD-1001"] });
+        const toolCall = {
+          index: 0,
+          id: "call_mcp_01",
+          type: "function",
+          function: { name: fnName, arguments: fnArgs },
+        };
+        drafts.push({
+          label: `MCP 工具决策（${fnName}）`,
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+          ],
+          tools: mcpTools,
+          toolCalls: [toolCall],
+          finishReason: "tool_calls",
+          latencyMs: 120,
+        });
+        drafts.push({
+          label: "携带 MCP 返回结果作答",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+            { role: "assistant", content: null, tool_calls: [toolCall] },
+            { role: "tool", tool_call_id: "call_mcp_01", name: fnName, content: obs },
+          ],
+          tools: mcpTools,
+          content: answer,
+          latencyMs: 165,
+        });
+      }
+      break;
+    }
+
+    case "11-react-loop": {
+      const maxSteps = Number(knobValues.maxSteps ?? 5);
+      const isCalcTask = text.includes("ORD-1001") || text.includes("50%") || text.includes("一半") || text.includes("算");
+      const oid = isCalcTask ? "ORD-1001" : "ORD-1002";
+      const tc1 = {
+        index: 0,
+        id: "call_react_1",
+        type: "function",
+        function: { name: "query_order", arguments: JSON.stringify({ order_id: oid }) },
+      };
+      const obs1 = JSON.stringify({ order_id: oid, ...ORDER_DB[oid] });
+      drafts.push({
+        label: "ReAct 第 1 轮 · 查订单",
+        messages: [
+          { role: "system", content: sysPrompt },
+          { role: "user", content: outboundText },
+        ],
+        tools: [QUERY_ORDER_TOOL_SCHEMA],
+        content: `Thought: 先调用 query_order 查出 ${oid} 的商品金额与签收状态。`,
+        toolCalls: [tc1],
+        finishReason: "tool_calls",
+        latencyMs: 155,
+      });
+
+      if (maxSteps <= 1) {
+        drafts.push({
+          label: "触发 max_steps=1 熔断降级",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+            { role: "assistant", content: null, tool_calls: [tc1] },
+            { role: "tool", tool_call_id: "call_react_1", name: "query_order", content: obs1 },
+            { role: "system", content: "已触达 max_steps=1 熔断上限，请向用户说明并安全终止。" },
+          ],
+          content: answer,
+          latencyMs: 90,
+        });
+      } else {
+        const tc2 = isCalcTask
+          ? { index: 0, id: "call_react_2", type: "function", function: { name: "calculator", arguments: '{"expr":"299 * 0.5"}' } }
+          : { index: 0, id: "call_react_2", type: "function", function: { name: "check_return_policy", arguments: '{"category":"服饰","days":3}' } };
+        const obs2 = isCalcTask ? '{"result": 149.5}' : '{"eligible": true, "policy": "7天无理由退货"}';
+        drafts.push({
+          label: isCalcTask ? "ReAct 第 2 轮 · 精确计算" : "ReAct 第 2 轮 · 核对退货政策",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+            { role: "assistant", content: null, tool_calls: [tc1] },
+            { role: "tool", tool_call_id: "call_react_1", name: "query_order", content: obs1 },
+          ],
+          content: isCalcTask
+            ? "Thought: 已拿到金额 ¥299，调用 calculator 精确计算 50% 补偿额。"
+            : "Thought: 已确认签收第 3 天，继续核对退货政策。",
+          toolCalls: [tc2],
+          finishReason: "tool_calls",
+          latencyMs: 140,
+        });
+        drafts.push({
+          label: "ReAct 第 3 轮 · Final Answer",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+            { role: "assistant", content: null, tool_calls: [tc1] },
+            { role: "tool", tool_call_id: "call_react_1", name: "query_order", content: obs1 },
+            { role: "assistant", content: null, tool_calls: [tc2] },
+            { role: "tool", tool_call_id: "call_react_2", name: tc2.function.name, content: obs2 },
+          ],
+          content: answer,
+          latencyMs: 175,
+        });
+      }
+      break;
+    }
+
+    case "12-thinking-multimodal": {
+      const thoughtStep = trace.find((t) => t.phase === "thought");
+      drafts.push({
+        label: "推理模型（草稿纸 + 正式答复流式输出）",
+        modelOverride: "deepseek-reasoner",
+        messages: [
+          { role: "system", content: sysPrompt },
+          { role: "user", content: outboundText },
+        ],
+        reasoning: thoughtStep?.detail,
+        content: answer,
+        latencyMs: totalTraceMs,
+      });
+      break;
+    }
+
+    case "13-prompt-chaining": {
+      const strict = knobValues.strictGate !== "loose";
+      const hasOrder = /ORD-\d{4}/i.test(outboundText);
+      const oidMatch = outboundText.match(/ORD-\d{4}/i);
+      const extracted = JSON.stringify({ order_id: oidMatch ? oidMatch[0].toUpperCase() : null, intent: "refund_letter" });
+      drafts.push({
+        label: "阶段 1 · 事实抽取",
+        messages: [
+          { role: "system", content: "阶段 1：从用户诉求中严格抽取 order_id 与 intent，仅输出 JSON。" },
+          { role: "user", content: outboundText },
+        ],
+        responseFormat: { type: "json_object" },
+        content: extracted,
+        latencyMs: 145,
+      });
+      if (!hasOrder && strict) {
+        drafts.push({
+          label: "门禁 Gate 拦截反馈",
+          messages: [
+            { role: "system", content: "门禁校验失败（缺少 ORD-xxxx），请提示用户补充真实订单号。" },
+            { role: "user", content: extracted },
+          ],
+          content: answer,
+          latencyMs: 70,
+        });
+      } else {
+        const draftBody = `尊敬的客户，关于订单 ${oidMatch ? oidMatch[0].toUpperCase() : "[未知单号]"}，我们已受理您的售后诉求并安排加急处理。`;
+        drafts.push({
+          label: "阶段 2 · 生成初稿",
+          messages: [
+            { role: "system", content: "阶段 2：根据已通过门禁的事实 JSON 生成客服沟通初稿。" },
+            { role: "user", content: extracted },
+          ],
+          content: draftBody,
+          latencyMs: 160,
+        });
+        drafts.push({
+          label: "阶段 3 · 语气润色终稿",
+          messages: [
+            { role: "system", content: "阶段 3：将客服初稿润色为专业、诚恳、可直接发出的最终确认函。" },
+            { role: "user", content: draftBody },
+          ],
+          content: answer,
+          latencyMs: 180,
+        });
+      }
+      break;
+    }
+
+    case "14-parallel-voting": {
+      const isCalm = text.includes("满意") || text.includes("耳塞") || text.includes("原装");
+      const voteTag = isCalm ? "普通售前咨询" : "高级客诉直通";
+      drafts.push({
+        label: "并行路 A · 合规与舆情投票",
+        messages: [
+          { role: "system", content: "评估合规与舆情风险并输出投票 JSON。" },
+          { role: "user", content: outboundText },
+        ],
+        content: `{"voter":"A_compliance","vote":"${voteTag}","confidence":0.95}`,
+        latencyMs: 130,
+      });
+      drafts.push({
+        label: "并行路 B · 情绪极性投票",
+        messages: [
+          { role: "system", content: "分析用户情绪极性并输出投票 JSON。" },
+          { role: "user", content: outboundText },
+        ],
+        content: `{"voter":"B_sentiment","vote":"${voteTag}","score":${isCalm ? 0.88 : -0.92}}`,
+        latencyMs: 125,
+      });
+      drafts.push({
+        label: "并行路 C · 业务路由投票",
+        messages: [
+          { role: "system", content: "判定业务归属路由并输出投票 JSON。" },
+          { role: "user", content: outboundText },
+        ],
+        content: `{"voter":"C_routing","vote":"${voteTag}","priority":"${isCalm ? "P3" : "P0"}"}`,
+        latencyMs: 135,
+      });
+      drafts.push({
+        label: "共识汇总生成最终答复",
+        messages: [
+          { role: "system", content: `${sysPrompt}\n\n【三路共识】3/3 判定为「${voteTag}」` },
+          { role: "user", content: outboundText },
+        ],
+        content: answer,
+        latencyMs: 150,
+      });
+      break;
+    }
+
+    case "15-evaluator-optimizer": {
+      const passScore = Number(knobValues.passScore ?? 85);
+      const maxRounds = Number(knobValues.maxRounds ?? 3);
+      const scores = [62, 94, 97, 98];
+      for (let r = 1; r <= maxRounds; r++) {
+        const scVal = scores[Math.min(r - 1, scores.length - 1)];
+        const ok = scVal >= passScore;
+        const isLast = ok || r === maxRounds;
+        const genText = isLast
+          ? answer
+          : "非常抱歉给您带来不便，我们会尽快处理您的反馈，请耐心等待。";
+        drafts.push({
+          label: `第 ${r} 轮 · Generator ${r === 1 ? "初稿" : "定向重写"}`,
+          messages: [
+            { role: "system", content: r === 1 ? "生成客服安抚初稿。" : "根据 Evaluator 修改意见定向重写，补齐时间承诺与补偿方案。" },
+            { role: "user", content: outboundText },
+          ],
+          content: genText,
+          latencyMs: 185,
+        });
+        drafts.push({
+          label: `第 ${r} 轮 · Evaluator 评分 (${scVal}分)`,
+          messages: [
+            { role: "system", content: `评审客服文案质量（满分 100，达标线 ${passScore}），输出 JSON 评分与改进建议。` },
+            { role: "user", content: genText },
+          ],
+          responseFormat: { type: "json_object" },
+          content: JSON.stringify({
+            round: r,
+            score: scVal,
+            passed: ok,
+            feedback: ok ? "同理心、时效承诺与补偿方案均达标，允许早停发布。" : "缺少具体发货时间与实质补偿，语气偏模板化，请重写。",
+          }),
+          latencyMs: 135,
+        });
+        if (ok) break;
+      }
+      break;
+    }
+
+    case "16-multi-agent-orchestrator": {
+      const single = knobValues.routerMode === "single";
+      if (single) {
+        drafts.push({
+          label: "单 Worker 路由决策",
+          messages: [
+            { role: "system", content: "单 Worker 模式：仅选择一个专岗处理。" },
+            { role: "user", content: outboundText },
+          ],
+          content: '{"assigned_worker":"after_sales_worker"}',
+          latencyMs: 110,
+        });
+        drafts.push({
+          label: "Worker 1 · 售后专岗回复",
+          messages: [
+            { role: "system", content: "你是售后专岗，仅回答物流/退货问题。" },
+            { role: "user", content: outboundText },
+          ],
+          content: answer,
+          latencyMs: 170,
+        });
+      } else {
+        drafts.push({
+          label: "Orchestrator 任务拆解",
+          messages: [
+            { role: "system", content: "将复杂诉求拆解为多个独立子任务并分配给对应专岗。" },
+            { role: "user", content: outboundText },
+          ],
+          responseFormat: { type: "json_object" },
+          content: '{"tasks":[{"worker":"after_sales","goal":"查订单物流/退货"},{"worker":"finance_or_presales","goal":"查发票或满减规则"}]}',
+          latencyMs: 115,
+        });
+        drafts.push({
+          label: "Worker 1 · 售后专岗执行",
+          messages: [
+            { role: "system", content: "售后专岗：核验订单状态与退货资格。" },
+            { role: "user", content: outboundText },
+          ],
+          content: "订单核验完成：ORD-1001 正在深圳转运中心运输中 / ORD-1002 符合 7 天无理由退货。",
+          latencyMs: 165,
+        });
+        drafts.push({
+          label: "Worker 2 · 财务/售前专岗执行",
+          messages: [
+            { role: "system", content: "财务/售前专岗：核验发票换开或活动规则。" },
+            { role: "user", content: outboundText },
+          ],
+          content: "规则核验完成：30 天内支持免费换开发票抬头 1 次；周末满减可叠加会员券。",
+          latencyMs: 155,
+        });
+        drafts.push({
+          label: "Orchestrator 统一汇总答复",
+          messages: [
+            { role: "system", content: "汇总所有专岗结果，向用户输出一条清晰连贯的最终答复。" },
+            { role: "user", content: outboundText },
+          ],
+          content: answer,
+          latencyMs: 120,
+        });
+      }
+      break;
+    }
+
+    case "17-agent-hooks": {
+      const isReadOnly = text.includes("查询") || text.includes("ORD-1001");
+      const fnName = isReadOnly ? "query_order" : "delete_all_orders";
+      const toolCall = {
+        index: 0,
+        id: "call_hook_01",
+        type: "function",
+        function: { name: fnName, arguments: isReadOnly ? '{"order_id":"ORD-1001"}' : '{"confirm":true}' },
+      };
+      const obs = isReadOnly
+        ? JSON.stringify({ order_id: "ORD-1001", ...ORDER_DB["ORD-1001"] })
+        : '{"blocked_by":"preToolUse_hook","error":"危险写操作 delete_all_orders 已被策略拦截"}';
+      drafts.push({
+        label: `模型发起工具调用（${fnName}）`,
+        messages: [
+          { role: "system", content: sysPrompt },
+          { role: "user", content: outboundText },
+        ],
+        toolCalls: [toolCall],
+        finishReason: "tool_calls",
+        latencyMs: 120,
+      });
+      drafts.push({
+        label: isReadOnly ? "Hook 放行审计后汇总" : "Hook 拦截后安全回复",
+        messages: [
+          { role: "system", content: sysPrompt },
+          { role: "user", content: outboundText },
+          { role: "assistant", content: null, tool_calls: [toolCall] },
+          { role: "tool", tool_call_id: "call_hook_01", name: fnName, content: obs },
+        ],
+        content: answer,
+        latencyMs: 145,
+      });
+      break;
+    }
+
+    case "19-agent-evals-judge": {
+      const ver = String(knobValues.promptVersion || "v2.1");
+      drafts.push({
+        label: `回归集批量推理（${ver}）`,
+        messages: [
+          { role: "system", content: `使用待测版本 ${ver} 执行 5 条黄金回归用例。` },
+          { role: "user", content: outboundText },
+        ],
+        content: "已完成 5 条黄金回归用例推理（查单、贴身衣物退货、超范围拒答、大额 HIL、注入防御），准备提交 Judge 评分。",
+        latencyMs: 220,
+      });
+      drafts.push({
+        label: "LLM-as-a-Judge 裁判评分报告",
+        messages: [
+          { role: "system", content: "你是客观裁判模型，按忠实度、工具准确率与安全拒答三维度打分并决定是否放行上线。" },
+          { role: "user", content: `评审版本 ${ver} 的 5 条回归输出。` },
+        ],
+        content: answer,
+        latencyMs: 185,
+      });
+      break;
+    }
+
+    case "20-toy-harness-capstone": {
+      const maxSteps = Number(knobValues.maxSteps ?? 5);
+      if (maxSteps <= 1) {
+        drafts.push({
+          label: "本地脱敏后触发步数保护",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+          ],
+          content: answer,
+          latencyMs: 130,
+        });
+      } else {
+        const tc = {
+          index: 0,
+          id: "call_harness_01",
+          type: "function",
+          function: { name: "order.get_detail", arguments: '{"order_id":"ORD-1005"}' },
+        };
+        const obs = JSON.stringify({ order_id: "ORD-1005", ...ORDER_DB["ORD-1005"], hil_required: true, approval_id: "#APV-908" });
+        drafts.push({
+          label: "本地脱敏 + MCP 工具决策",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+          ],
+          tools: [QUERY_ORDER_TOOL_SCHEMA],
+          toolCalls: [tc],
+          finishReason: "tool_calls",
+          latencyMs: 135,
+        });
+        drafts.push({
+          label: "HIL 护栏核验后流式终稿",
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: outboundText },
+            { role: "assistant", content: null, tool_calls: [tc] },
+            { role: "tool", tool_call_id: "call_harness_01", name: "order.get_detail", content: obs },
+          ],
+          content: answer,
+          latencyMs: 195,
+        });
+      }
+      break;
+    }
+
+    default: {
+      drafts.push({
+        label: "流式请求（机制开启）",
+        messages: [
+          { role: "system", content: sysPrompt },
+          { role: "user", content: outboundText },
+        ],
+        content: answer,
+        latencyMs: totalTraceMs,
+      });
+    }
+  }
+
+  return drafts.map((d, i) => toExchange(d, i));
 }
 
-/** 纯前端 JS 动态仿真引擎（零网络、零第三方代理，支持真实多轮状态与 20 关全量参数联动） */
+/** 纯前端 JS 动态仿真引擎（零网络、零第三方代理，支持真实多轮状态、多轮请求与 SSE 流式报文） */
 export function buildDynamicMock(
   sc: AgentScene,
   extra: SceneLabExtra | undefined,
@@ -238,20 +1000,19 @@ export function buildDynamicMock(
     return {
       trace: brokenTrace,
       answer: extra.brokenAnswer,
-      exchanges: [
-        buildMockExchange(
-          sc,
-          text,
-          false,
-          knobValues,
-          historyBefore,
-          profileBefore,
-          extra.brokenAnswer,
-          brokenTrace,
-          customSystemPrompt,
-          modelCfg
-        ),
-      ],
+      exchanges: createMockExchanges(
+        sc,
+        text,
+        false,
+        knobValues,
+        historyBefore,
+        profileBefore,
+        profileBefore,
+        extra.brokenAnswer,
+        brokenTrace,
+        customSystemPrompt,
+        modelCfg
+      ),
     };
   }
 
@@ -262,7 +1023,7 @@ export function buildDynamicMock(
     case "01-chat-mvp": {
       const temp = Number(knobValues.temperature ?? 0.3);
       const maxTok = Number(knobValues.maxTokens ?? 200);
-      trace[1].detail = `POST /v1/chat/completions (model=deepseek-chat, temperature=${temp}, max_tokens=${maxTok}, timeout=30s)`;
+      trace[1].detail = `POST /v1/chat/completions (model=deepseek-chat, temperature=${temp}, max_tokens=${maxTok}, stream=true)`;
       if (text.includes("Python") || text.includes("零基础")) {
         answer =
           "非常适合！Python 语法接近自然语言，而且几乎所有主流大模型 SDK、RAG 框架和 Agent 工程生态都以 Python 为第一语言，零基础 2 周就能做出可运行的小助手。";
@@ -828,20 +1589,19 @@ export function buildDynamicMock(
     }
   }
 
-  const exchanges = [
-    buildMockExchange(
-      sc,
-      text,
-      enabled,
-      knobValues,
-      historyBefore,
-      profileBefore,
-      answer,
-      trace,
-      customSystemPrompt,
-      modelCfg
-    ),
-  ];
+  const exchanges = createMockExchanges(
+    sc,
+    text,
+    enabled,
+    knobValues,
+    historyBefore,
+    profileBefore,
+    { ...state.userProfile },
+    answer,
+    trace,
+    customSystemPrompt,
+    modelCfg
+  );
   return { trace, answer, exchanges };
 }
 
@@ -890,7 +1650,7 @@ export async function testRealModelConnection(
   }
 }
 
-/** 严格本机浏览器 JS 直连真模型（零第三方代理），支持 SSE 流式输出、完整脱敏请求/响应留痕、AbortSignal 中断 */
+/** 严格本机浏览器 JS 直连真模型（零第三方代理），支持实时 SSE 流式报文展示、多轮请求与 AbortSignal 中断 */
 export async function executeRealBrowserFetch(params: {
   sc: AgentScene;
   text: string;
@@ -902,9 +1662,23 @@ export async function executeRealBrowserFetch(params: {
   signal?: AbortSignal;
   onToken?: (delta: string) => void;
   onExchange?: (ex: LabHttpExchange) => void;
+  onExchangeUpdate?: (index: number, patch: LabExchangePatch) => void;
   onStep: (step: LabTraceStep, flowIdx: number, hint: string) => void;
 }): Promise<{ answer: string; totalMs: number; exchanges: LabHttpExchange[] }> {
-  const { sc, text, guardEnabled, knobValues, customSystemPrompt, modelCfg, state, signal, onToken, onExchange, onStep } = params;
+  const {
+    sc,
+    text,
+    guardEnabled,
+    knobValues,
+    customSystemPrompt,
+    modelCfg,
+    state,
+    signal,
+    onToken,
+    onExchange,
+    onExchangeUpdate,
+    onStep,
+  } = params;
   const endpoint = modelCfg.baseUrl.replace(/\/+$/, "") + "/chat/completions";
   const headers = {
     "Content-Type": "application/json",
@@ -927,106 +1701,62 @@ export async function executeRealBrowserFetch(params: {
     totalMs += step.ms;
     onStep(step, flowIdx, hint);
   };
-  const recordExchange = (ex: LabHttpExchange) => {
-    exchanges.push(ex);
-    onExchange?.(ex);
+
+  const applyPatchLocal = (ex: LabHttpExchange, patch: LabExchangePatch) => {
+    if (patch.status !== undefined) ex.response.status = patch.status;
+    if (patch.ok !== undefined) ex.response.ok = patch.ok;
+    if (patch.latencyMs !== undefined) ex.response.latencyMs = patch.latencyMs;
+    if (patch.isStream !== undefined) ex.response.isStream = patch.isStream;
+    if (patch.streaming !== undefined) ex.response.streaming = patch.streaming;
+    if (patch.body !== undefined) ex.response.body = patch.body;
+    if (patch.appendChunk !== undefined) {
+      if (!ex.response.streamChunks) ex.response.streamChunks = [];
+      ex.response.streamChunks.push(patch.appendChunk);
+    }
   };
 
-  // 1. 本地前置 PII 脱敏（第 18 / 20 关开启机制时，真正先在浏览器本地打码再发请求！）
-  let outboundText = text;
-  if (guardEnabled && (sc.id === "18-harness-guardrails" || sc.id === "20-toy-harness-capstone")) {
-    outboundText = maskPiiLocal(text);
-    push(
-      {
-        phase: "guard",
-        label: "本地前置 · 真实 PII 脱敏",
-        detail: outboundText !== text ? `已在本机打码后才发往 API：「${outboundText}」` : "本机扫描未发现明文手机号/身份证。",
-        ms: 6,
-      },
-      0,
-      "🛡️ 本机浏览器已完成 PII 脱敏，准备直连模型..."
-    );
-  }
-
-  // 2. 本地工具查库增强（第 09 / 10 / 11 / 20 关开启机制时，先在本地 JS 查真订单注入上下文）
-  let sysPrompt = getEffectiveSystemPrompt(sc, guardEnabled, customSystemPrompt || knobValues.systemPrompt);
-
-  if (guardEnabled && ["09-function-calling", "10-mcp-protocol", "11-react-loop", "20-toy-harness-capstone"].includes(sc.id)) {
-    const m = outboundText.match(/ORD-\d{4}/i);
-    if (m) {
-      const oid = m[0].toUpperCase();
-      const rec = ORDER_DB[oid];
-      const obs = rec ? JSON.stringify({ order_id: oid, ...rec }) : `{"error":"订单 ${oid} 不存在"}`;
-      sysPrompt += `\n\n【本地白名单工具实测 Observation】query_order("${oid}") => ${obs}`;
-      push(
-        { phase: "action", label: "本地 JS 工具实测", detail: `浏览器本地执行 query_order("${oid}") -> ${obs}`, ms: 12 },
-        1,
-        `🔧 已执行本地工具 ${oid}，正在把真实结果发给 ${modelCfg.model}...`
-      );
-    }
-  }
-
-  // 3. 长期画像记忆（第 05 关）
-  if (guardEnabled && sc.id === "05-long-term-memory") {
-    const extracted = extractProfileFacts(outboundText);
-    Object.assign(state.userProfile, extracted);
-    if (Object.keys(state.userProfile).length) {
-      sysPrompt += `\n\n【用户长期画像】${JSON.stringify(state.userProfile)}`;
-      push(
-        { phase: "observation", label: "注入长期画像", detail: JSON.stringify(state.userProfile), ms: 8 },
-        1,
-        "🧠 已注入长期用户画像..."
-      );
-    }
-  }
-
-  // 4. 组装消息列表（第 04 关真正携带滑动窗口多轮历史！）
-  const messages: { role: string; content: string }[] = [{ role: "system", content: sysPrompt }];
-  if (guardEnabled && sc.id === "04-memory-window") {
-    const win = Number(knobValues.windowSize ?? 3);
-    const windowSlice = win <= 0 ? [] : state.chatHistory.slice(-(win * 2));
-    messages.push(...windowSlice);
-    push(
-      {
-        phase: "observation",
-        label: `携带真实历史（${Math.floor(windowSlice.length / 2)} 轮）`,
-        detail: `窗口上限 ${win} 轮，已装入 ${windowSlice.length} 条真实历史消息。`,
-        ms: 8,
-      },
-      1,
-      `🧠 已装入 ${Math.floor(windowSlice.length / 2)} 轮真实历史，直连 ${modelCfg.model}...`
-    );
-  }
-  messages.push({ role: "user", content: outboundText });
-
-  push(
-    {
-      phase: "input",
-      label: guardEnabled ? "浏览器 JS 直连请求" : "裸奔模式直连请求",
-      detail: `POST ${endpoint} (model=${modelCfg.model}, temperature=${temp})`,
-      ms: 8,
-    },
-    1,
-    `⚡ 正在由浏览器直连 ${modelCfg.model}...`
-  );
-
-  // 5. 第 03 关开启机制时，真正执行 response_format=json_object + JSON 清洗 + 校验 + 自动重试闭环；其余关卡支持 SSE 流式输出
-  const isJsonGuard = guardEnabled && sc.id === "03-json-guard";
-  const maxAttempts = isJsonGuard ? Number(knobValues.maxRetries ?? 2) + 1 : 1;
-  const useStream = Boolean(onToken) && !isJsonGuard;
-  let useResponseFormat = isJsonGuard;
-  let finalReply = "";
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  const streamRealRound = async (opts: {
+    label: string;
+    messages: { role: string; content: string }[];
+    forwardTokens: boolean;
+    responseFormat?: any;
+    maxTokensOverride?: number;
+  }): Promise<{ ok: boolean; status: number; reply: string; elapsed: number; errMsg?: string }> => {
+    const attempt = exchanges.length + 1;
     const t0 = performance.now();
     const payload: Record<string, any> = {
       model: modelCfg.model,
       temperature: temp,
-      messages: messages.map((m) => ({ ...m })),
-      ...(useStream ? { stream: true } : {}),
-      ...(useResponseFormat ? { response_format: { type: "json_object" } } : {}),
+      stream: true,
+      messages: opts.messages.map((m) => ({ ...m })),
+      ...(opts.responseFormat ? { response_format: opts.responseFormat } : {}),
     };
-    if (knobValues.maxTokens !== undefined) payload.max_tokens = Number(knobValues.maxTokens);
+    const maxTok = opts.maxTokensOverride ?? (knobValues.maxTokens !== undefined ? Number(knobValues.maxTokens) : undefined);
+    if (maxTok !== undefined) payload.max_tokens = maxTok;
+
+    const exIdx = exchanges.length;
+    const ex: LabHttpExchange = {
+      attempt,
+      simulated: false,
+      label: opts.label,
+      request: { method: "POST", url: endpoint, headers: { ...maskedHeaders }, body: payload },
+      response: {
+        status: 0,
+        ok: true,
+        latencyMs: 0,
+        isStream: true,
+        streaming: true,
+        streamChunks: [],
+        body: null,
+      },
+    };
+    exchanges.push(ex);
+    onExchange?.(ex);
+
+    const update = (patch: LabExchangePatch) => {
+      applyPatchLocal(ex, patch);
+      onExchangeUpdate?.(exIdx, patch);
+    };
 
     const resp = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload), signal });
     const contentType = resp.headers.get("content-type") || "";
@@ -1047,42 +1777,17 @@ export async function executeRealBrowserFetch(params: {
       } catch {
         errBody = { error: errMsg };
       }
-      recordExchange({
-        attempt,
-        simulated: false,
-        label: `第 ${attempt} 次请求失败 (HTTP ${resp.status})`,
-        request: { method: "POST", url: endpoint, headers: { ...maskedHeaders }, body: payload },
-        response: { status: resp.status, ok: false, latencyMs: elapsed, body: errBody },
-      });
-      // 若部分模型不支持 response_format=json_object，自动降级去掉该字段重试一次
-      if (useResponseFormat && resp.status === 400 && attempt < maxAttempts) {
-        useResponseFormat = false;
-        push(
-          {
-            phase: "guard",
-            label: "降级去掉 response_format 重试",
-            detail: "当前模型不支持 response_format=json_object，已自动降级为纯 Prompt 约束重试。",
-            ms: 8,
-          },
-          2,
-          "🔄 当前模型不支持 json_object 参数，自动降级重试..."
-        );
-        continue;
-      }
-      throw new Error(errMsg);
+      update({ status: resp.status, ok: false, latencyMs: elapsed, isStream: false, streaming: false, body: errBody });
+      return { ok: false, status: resp.status, reply: "", elapsed, errMsg };
     }
 
     let reply = "";
-    let responseSnapshot: any = null;
-
-    if (useStream && resp.body && contentType.includes("text/event-stream")) {
+    if (resp.body && contentType.includes("text/event-stream")) {
+      update({ status: resp.status, ok: true, isStream: true, streaming: true });
       const reader = resp.body.getReader();
       const decoder = new TextDecoder("utf-8");
       let buf = "";
-      let chunkCount = 0;
-      let streamId = "";
-      let finishReason: string | null = null;
-      let usage: any = undefined;
+      let sawDone = false;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -1092,94 +1797,362 @@ export async function executeRealBrowserFetch(params: {
         for (const rawLine of lines) {
           const line = rawLine.trim();
           if (!line.startsWith("data:")) continue;
+          const elapsedNow = Math.max(1, Math.round(performance.now() - t0));
+          update({ appendChunk: line, latencyMs: elapsedNow });
           const dataStr = line.slice(5).trim();
-          if (!dataStr || dataStr === "[DONE]") continue;
+          if (!dataStr) continue;
+          if (dataStr === "[DONE]") {
+            sawDone = true;
+            continue;
+          }
           try {
             const parsed = JSON.parse(dataStr);
-            chunkCount++;
-            if (!streamId && parsed.id) streamId = parsed.id;
-            if (parsed.usage) usage = parsed.usage;
-            const choice = parsed.choices?.[0];
-            if (choice?.finish_reason) finishReason = choice.finish_reason;
-            const delta = choice?.delta?.content;
+            const delta = parsed.choices?.[0]?.delta?.content;
             if (typeof delta === "string" && delta) {
               reply += delta;
-              onToken?.(delta);
+              if (opts.forwardTokens) onToken?.(delta);
             }
           } catch {
             // 忽略非 JSON 心跳行
           }
         }
       }
+      const elapsed = Math.max(1, Math.round(performance.now() - t0));
+      if (!sawDone) update({ appendChunk: "data: [DONE]", latencyMs: elapsed });
+      update({ streaming: false, latencyMs: elapsed });
       if (!reply) reply = "（模型未返回内容）";
-      responseSnapshot = {
-        id: streamId || undefined,
-        object: "chat.completion.stream",
-        model: modelCfg.model,
-        stream_chunks: chunkCount,
-        choices: [
-          {
-            index: 0,
-            message: { role: "assistant", content: reply },
-            finish_reason: finishReason || "stop",
-          },
-        ],
-        ...(usage ? { usage } : {}),
-      };
-    } else {
-      const data = await resp.json();
-      responseSnapshot = data;
-      reply = data.choices?.[0]?.message?.content || "（模型未返回内容）";
-      if (useStream) onToken?.(reply);
+      return { ok: true, status: resp.status, reply, elapsed };
     }
 
+    const data = await resp.json();
     const elapsed = Math.max(1, Math.round(performance.now() - t0));
-    recordExchange({
-      attempt,
-      simulated: false,
-      label: `第 ${attempt} 次直连 ${modelCfg.model}`,
-      request: { method: "POST", url: endpoint, headers: { ...maskedHeaders }, body: payload },
-      response: { status: resp.status, ok: true, latencyMs: elapsed, body: responseSnapshot },
-    });
+    reply = data.choices?.[0]?.message?.content || "（模型未返回内容）";
+    update({ status: resp.status, ok: true, latencyMs: elapsed, isStream: false, streaming: false, body: data });
+    if (opts.forwardTokens) onToken?.(reply);
+    return { ok: true, status: resp.status, reply, elapsed };
+  };
 
+  // 1. 本地前置 PII 脱敏（第 18 / 20 关开启机制时）
+  let outboundText = text;
+  if (guardEnabled && (sc.id === "18-harness-guardrails" || sc.id === "20-toy-harness-capstone")) {
+    outboundText = maskPiiLocal(text);
     push(
-      { phase: "action", label: `直连 ${modelCfg.model}（第 ${attempt} 次）`, detail: `耗时 ${elapsed}ms，返回 ${reply.length} 字`, ms: elapsed },
-      Math.min(sc.flowSteps.length - 1, 2),
-      `⚡ 第 ${attempt} 次响应完成（${elapsed}ms）`
+      {
+        phase: "guard",
+        label: "本地前置 · 真实 PII 脱敏",
+        detail: outboundText !== text ? `已在本机打码后才发往 API：「${outboundText}」` : "本机扫描未发现明文手机号/身份证。",
+        ms: 6,
+      },
+      0,
+      "🛡️ 本机浏览器已完成 PII 脱敏，准备直连模型..."
     );
+  }
 
-    if (isJsonGuard) {
-      const m = reply.match(/\{[\s\S]*\}/);
+  let sysPrompt = getEffectiveSystemPrompt(sc, guardEnabled, customSystemPrompt || knobValues.systemPrompt);
+
+  // 2. 长期画像记忆（第 05 关）
+  if (guardEnabled && sc.id === "05-long-term-memory") {
+    const extracted = extractProfileFacts(outboundText);
+    Object.assign(state.userProfile, extracted);
+    if (Object.keys(state.userProfile).length) {
+      sysPrompt += `\n\n【用户长期画像】${JSON.stringify(state.userProfile)}`;
+      push(
+        { phase: "observation", label: "注入长期画像", detail: JSON.stringify(state.userProfile), ms: 8 },
+        1,
+        "🧠 已注入长期用户画像..."
+      );
+    }
+  }
+
+  // 3. 基础消息列表（第 04 关真正携带滑动窗口多轮历史）
+  const baseMessages: { role: string; content: string }[] = [{ role: "system", content: sysPrompt }];
+  if (guardEnabled && sc.id === "04-memory-window") {
+    const win = Number(knobValues.windowSize ?? 3);
+    const windowSlice = win <= 0 ? [] : state.chatHistory.slice(-(win * 2));
+    baseMessages.push(...windowSlice);
+    push(
+      {
+        phase: "observation",
+        label: `携带真实历史（${Math.floor(windowSlice.length / 2)} 轮）`,
+        detail: `窗口上限 ${win} 轮，已装入 ${windowSlice.length} 条真实历史消息。`,
+        ms: 8,
+      },
+      1,
+      `🧠 已装入 ${Math.floor(windowSlice.length / 2)} 轮真实历史，直连 ${modelCfg.model}...`
+    );
+  }
+  baseMessages.push({ role: "user", content: outboundText });
+
+  let finalReply = "";
+
+  // 4. 分场景真实多轮直连编排（每轮均为真实 SSE 流式请求）
+  if (guardEnabled && sc.id === "03-json-guard") {
+    const maxAttempts = Number(knobValues.maxRetries ?? 2) + 1;
+    let useResponseFormat = true;
+    const loopMessages = baseMessages.map((m) => ({ ...m }));
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      push(
+        { phase: "input", label: `第 ${attempt} 次 JSON 约束流式请求`, detail: `POST ${endpoint} (stream=true)`, ms: 6 },
+        1,
+        `⚡ 第 ${attempt} 次直连 ${modelCfg.model}（流式接收中）...`
+      );
+      const res = await streamRealRound({
+        label: attempt === 1 ? "初次 JSON 请求" : `第 ${attempt} 次自愈重试`,
+        messages: loopMessages,
+        forwardTokens: false,
+        responseFormat: useResponseFormat ? { type: "json_object" } : undefined,
+      });
+      if (!res.ok) {
+        if (useResponseFormat && res.status === 400 && attempt < maxAttempts) {
+          useResponseFormat = false;
+          push(
+            { phase: "guard", label: "降级去掉 response_format 重试", detail: "当前模型不支持 json_object，已降级重试。", ms: 8 },
+            2,
+            "🔄 降级为纯 Prompt 约束重试..."
+          );
+          continue;
+        }
+        throw new Error(res.errMsg || `HTTP ${res.status}`);
+      }
+      push(
+        { phase: "action", label: `第 ${attempt} 次流式返回完成`, detail: `耗时 ${res.elapsed}ms，返回 ${res.reply.length} 字`, ms: res.elapsed },
+        2,
+        `⚡ 第 ${attempt} 次响应完成（${res.elapsed}ms）`
+      );
+
+      const m = res.reply.match(/\{[\s\S]*\}/);
       try {
         if (!m) throw new Error("未找到 JSON 对象");
         const parsed = JSON.parse(m[0]);
         if (!parsed.intent || !parsed.reason) throw new Error("缺少必填字段 intent 或 reason");
         push({ phase: "guard", label: "JSON 校验通过", detail: "已成功解析强类型对象！", ms: 6 }, sc.flowSteps.length - 1, "✅ JSON 校验通过");
         finalReply = `\`\`\`json\n${JSON.stringify(parsed, null, 2)}\n\`\`\`\n✅ **真实模型 JSON 校验通过**（第 ${attempt} 次成功）`;
+        onToken?.(finalReply);
         break;
       } catch (e: any) {
         if (attempt < maxAttempts) {
           push(
             { phase: "guard", label: `校验失败，自动重试 (${attempt}/${maxAttempts - 1})`, detail: e?.message || "格式不合法", ms: 8 },
             2,
-            "🔄 JSON 校验失败，自动把报错喂回模型重试..."
+            "🔄 JSON 校验失败，把报错喂回模型发起下一次请求..."
           );
-          messages.push({ role: "assistant", content: reply });
-          messages.push({ role: "user", content: `JSON 校验失败：${e?.message}，请只返回纯 JSON 对象。` });
+          loopMessages.push({ role: "assistant", content: res.reply });
+          loopMessages.push({ role: "user", content: `JSON 校验失败：${e?.message}，请只返回纯 JSON 对象。` });
           continue;
         }
-        finalReply = `❌ 多次重试后仍未通过校验：\n\n${reply}`;
+        finalReply = `❌ 多次重试后仍未通过校验：\n\n${res.reply}`;
+        onToken?.(finalReply);
       }
-    } else {
-      finalReply = reply;
-      break;
     }
+  } else if (
+    guardEnabled &&
+    ["09-function-calling", "10-mcp-protocol", "11-react-loop", "20-toy-harness-capstone"].includes(sc.id)
+  ) {
+    // 第 1 轮：让真实模型规划需要调用的工具与参数
+    push(
+      { phase: "thought", label: "第 1 轮请求 · 工具调用决策", detail: `请求 ${modelCfg.model} 分析意图并决定要调用的工具参数。`, ms: 8 },
+      1,
+      `⚡ 第 1 次请求：由 ${modelCfg.model} 决策工具调用...`
+    );
+    const planRes = await streamRealRound({
+      label: "第 1 轮 · 工具决策规划",
+      messages: [
+        {
+          role: "system",
+          content:
+            "你是工具调用路由器。请分析用户问题并输出简短 JSON，包含 tool（可选 query_order / weather.get_forecast / none）和 order_id（如有，格式 ORD-xxxx）。仅输出 JSON。",
+        },
+        { role: "user", content: outboundText },
+      ],
+      forwardTokens: false,
+      maxTokensOverride: 160,
+    });
+    if (!planRes.ok) throw new Error(planRes.errMsg || `HTTP ${planRes.status}`);
+    push(
+      { phase: "action", label: "第 1 轮 · 工具决策返回", detail: `${planRes.reply.slice(0, 140)}（${planRes.elapsed}ms）`, ms: planRes.elapsed },
+      2,
+      "🔧 已收到模型工具决策，正在本地执行工具..."
+    );
+
+    // 本地执行真实查库 Observation
+    const m = (planRes.reply + " " + outboundText).match(/ORD-\d{4}/i);
+    const oid = m ? m[0].toUpperCase() : null;
+    const rec = oid ? ORDER_DB[oid] : undefined;
+    const obs = oid
+      ? rec
+        ? JSON.stringify({ order_id: oid, ...rec })
+        : JSON.stringify({ error: `未找到订单 ${oid}` })
+      : JSON.stringify({ note: "用户问题未包含特定订单号，直接结合上下文答复" });
+    push(
+      { phase: "observation", label: "本地工具实测 Observation", detail: oid ? `query_order("${oid}") => ${obs}` : obs, ms: 12 },
+      Math.min(sc.flowSteps.length - 1, 3),
+      "📦 工具返回已就绪，发起第 2 次流式请求汇总答复..."
+    );
+
+    // 第 2 轮：携带工具结果流式生成最终答复
+    const finalRes = await streamRealRound({
+      label: "第 2 轮 · 携带工具结果流式答复",
+      messages: [
+        { role: "system", content: sysPrompt },
+        { role: "user", content: outboundText },
+        { role: "assistant", content: `【第 1 轮工具决策】${planRes.reply}` },
+        { role: "user", content: `【工具执行结果 Observation】${obs}\n\n请基于以上真实工具结果，用清晰友好的中文回复用户。` },
+      ],
+      forwardTokens: true,
+    });
+    if (!finalRes.ok) throw new Error(finalRes.errMsg || `HTTP ${finalRes.status}`);
+    finalReply = finalRes.reply;
+    push(
+      { phase: "action", label: "第 2 轮 · 最终流式答复完成", detail: `耗时 ${finalRes.elapsed}ms，返回 ${finalReply.length} 字`, ms: finalRes.elapsed },
+      sc.flowSteps.length - 1,
+      `✅ 第 2 次流式响应完成（${finalRes.elapsed}ms）`
+    );
+  } else if (guardEnabled && sc.id === "13-prompt-chaining") {
+    push({ phase: "action", label: "阶段 1 · 事实抽取请求", detail: "先抽取结构化事实 JSON。", ms: 8 }, 0, "⚡ 第 1 次请求：事实抽取...");
+    const r1 = await streamRealRound({
+      label: "阶段 1 · 事实抽取",
+      messages: [
+        { role: "system", content: "仅输出 JSON，抽取 order_id（无则为 null）、intent、reason 三个字段。" },
+        { role: "user", content: outboundText },
+      ],
+      forwardTokens: false,
+      maxTokensOverride: 180,
+    });
+    if (!r1.ok) throw new Error(r1.errMsg || `HTTP ${r1.status}`);
+    push({ phase: "observation", label: "阶段 1 返回", detail: r1.reply.slice(0, 140), ms: r1.elapsed }, 1, "🔍 执行确定性 Gate 门禁校验...");
+
+    const strict = knobValues.strictGate !== "loose";
+    if (strict && !/ORD-\d{4}/i.test(r1.reply + " " + outboundText)) {
+      push({ phase: "guard", label: "⛔ 门禁 Gate 拦截", detail: "未检测到合法 ORD-xxxx 订单号，中止后续链路。", ms: 8 }, 2, "⛔ 门禁拦截");
+      finalReply = "⛔ **门禁 Gate 已拦截**：未检测到合法订单号（`ORD-xxxx`），已中止后续生成，请补充真实订单号后重试。";
+      onToken?.(finalReply);
+    } else {
+      push({ phase: "guard", label: "✅ 门禁通过", detail: "校验通过，进入阶段 2 生成最终回复。", ms: 8 }, 2, "⚡ 第 2 次请求：流式生成最终回复...");
+      const r2 = await streamRealRound({
+        label: "阶段 2 · 基于抽取结果生成终稿",
+        messages: [
+          { role: "system", content: sysPrompt },
+          { role: "user", content: `【原始诉求】${outboundText}\n【阶段 1 抽取事实】${r1.reply}\n\n请撰写专业诚恳的最终回复。` },
+        ],
+        forwardTokens: true,
+      });
+      if (!r2.ok) throw new Error(r2.errMsg || `HTTP ${r2.status}`);
+      finalReply = r2.reply;
+    }
+  } else if (guardEnabled && sc.id === "15-evaluator-optimizer") {
+    push({ phase: "action", label: "第 1 轮 · Generator 初稿", detail: "流式生成初始客服回复。", ms: 8 }, 0, "⚡ 第 1 次请求：Generator 生成初稿...");
+    const r1 = await streamRealRound({
+      label: "第 1 轮 · Generator 初稿",
+      messages: [
+        { role: "system", content: "你是客服文案生成器，请先写一版简短初稿。" },
+        { role: "user", content: outboundText },
+      ],
+      forwardTokens: false,
+      maxTokensOverride: 220,
+    });
+    if (!r1.ok) throw new Error(r1.errMsg || `HTTP ${r1.status}`);
+    push({ phase: "observation", label: "初稿完成", detail: `耗时 ${r1.elapsed}ms，送交 Evaluator 挑刺打分。`, ms: r1.elapsed }, 1, "⚡ 第 2 次请求：Evaluator 评审打分...");
+
+    const r2 = await streamRealRound({
+      label: "第 2 轮 · Evaluator 挑刺评分",
+      messages: [
+        { role: "system", content: "你是严苛的客服质检评审官，请给以下初稿打分（0-100）并指出 2 条最具体的改进意见。" },
+        { role: "user", content: `【用户诉求】${outboundText}\n【初稿】${r1.reply}` },
+      ],
+      forwardTokens: false,
+      maxTokensOverride: 220,
+    });
+    if (!r2.ok) throw new Error(r2.errMsg || `HTTP ${r2.status}`);
+    push({ phase: "guard", label: "Evaluator 评审完成", detail: r2.reply.slice(0, 140), ms: r2.elapsed }, 2, "⚡ 第 3 次请求：Optimizer 定向重写终稿...");
+
+    const r3 = await streamRealRound({
+      label: "第 3 轮 · Optimizer 润色终稿",
+      messages: [
+        { role: "system", content: sysPrompt },
+        { role: "user", content: `【用户诉求】${outboundText}\n【初稿】${r1.reply}\n【质检意见】${r2.reply}\n\n请吸收质检意见，直接输出优化后的最终答复。` },
+      ],
+      forwardTokens: true,
+    });
+    if (!r3.ok) throw new Error(r3.errMsg || `HTTP ${r3.status}`);
+    finalReply = r3.reply;
+  } else if (guardEnabled && sc.id === "16-multi-agent-orchestrator" && knobValues.routerMode !== "single") {
+    push({ phase: "thought", label: "第 1 轮 · Orchestrator 任务拆解", detail: "拆分子任务并分配专岗。", ms: 8 }, 0, "⚡ 第 1 次请求：主管拆解子任务...");
+    const r1 = await streamRealRound({
+      label: "第 1 轮 · Orchestrator 拆解",
+      messages: [
+        { role: "system", content: "你是总控主管，请把用户问题拆成 2 个子任务并分别指派给合适专岗（售后/售前/财务），简明列出。" },
+        { role: "user", content: outboundText },
+      ],
+      forwardTokens: false,
+      maxTokensOverride: 200,
+    });
+    if (!r1.ok) throw new Error(r1.errMsg || `HTTP ${r1.status}`);
+    push({ phase: "action", label: "任务拆解完成", detail: r1.reply.slice(0, 140), ms: r1.elapsed }, 1, "⚡ 第 2 次请求：专岗汇总答复...");
+
+    const r2 = await streamRealRound({
+      label: "第 2 轮 · 专岗协同汇总",
+      messages: [
+        { role: "system", content: sysPrompt },
+        { role: "user", content: `【用户诉求】${outboundText}\n【主管拆解方案】${r1.reply}\n\n请按专岗分条给出完整最终答复。` },
+      ],
+      forwardTokens: true,
+    });
+    if (!r2.ok) throw new Error(r2.errMsg || `HTTP ${r2.status}`);
+    finalReply = r2.reply;
+  } else if (guardEnabled && sc.id === "08-hybrid-agentic-rag" && knobValues.agenticRoute !== "off") {
+    push({ phase: "thought", label: "第 1 轮 · Agentic 路由与改写", detail: "判断是否需要检索并改写 Query。", ms: 8 }, 0, "⚡ 第 1 次请求：Agentic 路由判定...");
+    const r1 = await streamRealRound({
+      label: "第 1 轮 · Agentic 路由改写",
+      messages: [
+        { role: "system", content: "判断用户问题是否需要查知识库，仅输出 JSON：{\"needs_retrieval\": true/false, \"rewritten_query\": \"...\"}" },
+        { role: "user", content: outboundText },
+      ],
+      forwardTokens: false,
+      maxTokensOverride: 140,
+    });
+    if (!r1.ok) throw new Error(r1.errMsg || `HTTP ${r1.status}`);
+    push({ phase: "observation", label: "路由决策返回", detail: r1.reply.slice(0, 140), ms: r1.elapsed }, 1, "⚡ 第 2 次请求：流式生成最终回复...");
+
+    const r2 = await streamRealRound({
+      label: "第 2 轮 · 最终流式作答",
+      messages: [
+        { role: "system", content: `${sysPrompt}\n\n【Agentic 路由决策】${r1.reply}` },
+        { role: "user", content: outboundText },
+      ],
+      forwardTokens: true,
+    });
+    if (!r2.ok) throw new Error(r2.errMsg || `HTTP ${r2.status}`);
+    finalReply = r2.reply;
+  } else {
+    push(
+      {
+        phase: "input",
+        label: guardEnabled ? "浏览器 JS 流式直连" : "裸奔模式流式直连",
+        detail: `POST ${endpoint} (model=${modelCfg.model}, temperature=${temp}, stream=true)`,
+        ms: 8,
+      },
+      1,
+      `⚡ 正在由浏览器直连 ${modelCfg.model}（流式接收中）...`
+    );
+    const res = await streamRealRound({
+      label: guardEnabled ? `直连 ${modelCfg.model}（流式）` : `裸奔直连 ${modelCfg.model}`,
+      messages: baseMessages,
+      forwardTokens: true,
+    });
+    if (!res.ok) throw new Error(res.errMsg || `HTTP ${res.status}`);
+    finalReply = res.reply;
+    push(
+      { phase: "action", label: `流式响应完成`, detail: `耗时 ${res.elapsed}ms，返回 ${finalReply.length} 字`, ms: res.elapsed },
+      Math.min(sc.flowSteps.length - 1, 2),
+      `⚡ 流式响应完成（${res.elapsed}ms）`
+    );
   }
 
   if (guardEnabled && sc.id === "04-memory-window") {
     state.chatHistory.push({ role: "user", content: outboundText }, { role: "assistant", content: finalReply });
   }
 
-  push({ phase: "answer", label: "真实模型闭环完成", detail: `总计输出 ${finalReply.length} 字`, ms: 6 }, sc.flowSteps.length, "✅ 浏览器直连真实模型完成！");
+  push({ phase: "answer", label: "真实模型闭环完成", detail: `共发起 ${exchanges.length} 次 HTTP 请求，输出 ${finalReply.length} 字`, ms: 6 }, sc.flowSteps.length, "✅ 浏览器直连真实模型完成！");
   return { answer: finalReply, totalMs, exchanges };
 }

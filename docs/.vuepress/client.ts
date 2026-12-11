@@ -8,6 +8,9 @@ const StageQuiz = defineAsyncComponent(() => import("./components/StageQuiz.vue"
 const ToyAgentLab = defineAsyncComponent(() => import("./components/ToyAgentLab.vue"));
 const RoadmapMap = defineAsyncComponent(() => import("./components/RoadmapMap.vue"));
 const SmartCSDemo = defineAsyncComponent(() => import("./components/SmartCSDemo.vue"));
+const DataCopilotDemo = defineAsyncComponent(() => import("./components/DataCopilotDemo.vue"));
+const ContractAuditDemo = defineAsyncComponent(() => import("./components/ContractAuditDemo.vue"));
+const DeepResearchDemo = defineAsyncComponent(() => import("./components/DeepResearchDemo.vue"));
 const PythonRunner = defineAsyncComponent(() => import("./components/PythonRunner.vue"));
 const ToyAgentStudio = defineAsyncComponent(() => import("./components/ToyAgentStudio.vue"));
 
@@ -27,6 +30,9 @@ export default defineClientConfig({
     app.component("ToyAgentLab", ToyAgentLab);
     app.component("RoadmapMap", RoadmapMap);
     app.component("SmartCSDemo", SmartCSDemo);
+    app.component("DataCopilotDemo", DataCopilotDemo);
+    app.component("ContractAuditDemo", ContractAuditDemo);
+    app.component("DeepResearchDemo", DeepResearchDemo);
     app.component("PythonRunner", PythonRunner);
     app.component("ToyAgentStudio", ToyAgentStudio);
 

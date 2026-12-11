@@ -430,14 +430,21 @@
                         :class="[
                           'st-trace-toggle',
                           'st-inspect-btn',
-                          { active: rec.inspectOpen, err: !rec.exchanges[rec.exchanges.length - 1].response.ok },
+                          {
+                            active: rec.inspectOpen,
+                            streaming: hasStreamingExchange(rec),
+                            err: !rec.exchanges[rec.exchanges.length - 1].response.ok,
+                          },
                         ]"
-                        title="查看完整请求参数与响应结果（API Key 已自动脱敏隐藏）"
+                        title="查看多轮完整请求参数与实时流式 SSE 响应（API Key 已自动脱敏隐藏）"
                         @click="toggleInspect(rec)"
                       >
                         <span class="st-trace-arrow">{{ rec.inspectOpen ? "▾" : "▸" }}</span>
                         <span>📦 请求/响应</span>
-                        <span v-if="rec.exchanges.length > 1" class="st-run-mode">{{ rec.exchanges.length }} 次</span>
+                        <span class="st-run-mode">{{ rec.exchanges.length }} 次</span>
+                        <span v-if="hasStreamingExchange(rec)" class="st-stream-pill">
+                          <i class="st-stream-dot"></i>流式接收中
+                        </span>
                         <span
                           v-if="!rec.exchanges[rec.exchanges.length - 1].response.ok"
                           class="st-run-badge warn"
@@ -470,7 +477,7 @@
                             :class="['st-speed-btn', { active: rec.inspectIdx === ei }]"
                             @click="rec.inspectIdx = ei"
                           >
-                            #{{ ex.attempt }} {{ ex.label }}
+                            <i v-if="ex.response.streaming" class="st-stream-dot"></i>#{{ ex.attempt }} {{ ex.label }}
                           </button>
                         </div>
                         <div class="st-inspect-tabs">
@@ -486,7 +493,7 @@
                             :class="['st-speed-btn', { active: rec.inspectTab === 'response' }]"
                             @click="rec.inspectTab = 'response'"
                           >
-                            📥 Response（HTTP {{ getActiveExchange(rec)!.response.status || 'ERR' }} · {{ getActiveExchange(rec)!.response.latencyMs }}ms）
+                            📥 Response（{{ getResponseTabSummary(getActiveExchange(rec)!) }}）
                           </button>
                         </div>
                         <div class="st-inspect-right">
@@ -494,12 +501,24 @@
                             {{ getActiveExchange(rec)!.simulated ? '沙盒等效报文' : '真实 HTTP 报文' }}
                           </span>
                           <button type="button" class="st-link-btn" @click="copyExchangeJson(rec)">
-                            {{ rec.copiedInspect ? '✅ 已复制' : '📋 复制脱敏 JSON' }}
+                            {{
+                              rec.copiedInspect
+                                ? '✅ 已复制'
+                                : rec.inspectTab === 'response' && getActiveExchange(rec)!.response.isStream
+                                  ? '📋 复制 SSE 流'
+                                  : '📋 复制脱敏 JSON'
+                            }}
                           </button>
                         </div>
                       </div>
                       <div class="st-inspect-endpoint">
                         <code>{{ getActiveExchange(rec)!.request.method }} {{ getActiveExchange(rec)!.request.url }}</code>
+                        <span
+                          v-if="rec.inspectTab === 'response' && getActiveExchange(rec)!.response.isStream"
+                          class="st-sse-tag"
+                        >
+                          Content-Type: text/event-stream
+                        </span>
                       </div>
                       <pre class="st-inspect-code"><code v-html="formatExchangeJson(rec)"></code></pre>
                     </div>
@@ -915,9 +934,11 @@ import {
   createEmptySessionState,
   executeRealBrowserFetch,
   getEffectiveSystemPrompt,
+  makeSseChunkLine,
   maskApiKey,
   resolveSceneId,
   testRealModelConnection,
+  type LabExchangePatch,
   type LabHttpExchange,
 } from "./agentLabEngine";
 import { downloadSiteBackup, importSiteBackupText } from "./siteDataBackup";
@@ -1390,6 +1411,34 @@ function getActiveExchange(rec: RunRecord): LabHttpExchange | null {
   return rec.exchanges[idx] || null;
 }
 
+function hasStreamingExchange(rec: RunRecord): boolean {
+  return rec.exchanges.some((ex) => Boolean(ex.response.streaming));
+}
+
+function getResponseTabSummary(ex: LabHttpExchange): string {
+  if (ex.response.isStream) {
+    const count = ex.response.streamChunks?.length || 0;
+    if (ex.response.streaming) {
+      return `流式接收中 · ${count} chunks · ${ex.response.latencyMs}ms`;
+    }
+    return `SSE 流 · ${count} chunks · HTTP ${ex.response.status || 200} · ${ex.response.latencyMs}ms`;
+  }
+  return `HTTP ${ex.response.status || "ERR"} · ${ex.response.latencyMs}ms`;
+}
+
+function applyReactiveExchangePatch(target: LabHttpExchange, patch: LabExchangePatch) {
+  if (patch.status !== undefined) target.response.status = patch.status;
+  if (patch.ok !== undefined) target.response.ok = patch.ok;
+  if (patch.latencyMs !== undefined) target.response.latencyMs = patch.latencyMs;
+  if (patch.isStream !== undefined) target.response.isStream = patch.isStream;
+  if (patch.streaming !== undefined) target.response.streaming = patch.streaming;
+  if (patch.body !== undefined) target.response.body = patch.body;
+  if (patch.appendChunk !== undefined) {
+    if (!target.response.streamChunks) target.response.streamChunks = [];
+    target.response.streamChunks.push(patch.appendChunk);
+  }
+}
+
 function toggleInspect(rec: RunRecord) {
   rec.inspectOpen = !rec.inspectOpen;
   if (rec.inspectOpen && rec.exchanges.length > 0) {
@@ -1400,6 +1449,9 @@ function toggleInspect(rec: RunRecord) {
 function getExchangeRawJson(rec: RunRecord): string {
   const ex = getActiveExchange(rec);
   if (!ex) return "{}";
+  if (rec.inspectTab === "response" && ex.response.isStream) {
+    return (ex.response.streamChunks || []).join("\n\n");
+  }
   const payload =
     rec.inspectTab === "request"
       ? { method: ex.request.method, url: ex.request.url, headers: ex.request.headers, body: ex.request.body }
@@ -1408,6 +1460,26 @@ function getExchangeRawJson(rec: RunRecord): string {
 }
 
 function formatExchangeJson(rec: RunRecord): string {
+  const ex = getActiveExchange(rec);
+  if (!ex) return highlightCode("{}", "json");
+  if (rec.inspectTab === "response" && ex.response.isStream) {
+    const chunks = ex.response.streamChunks || [];
+    if (!chunks.length) {
+      return '<span class="st-sse-wait">⏳ 等待服务端推送首个 SSE chunk...</span>';
+    }
+    return chunks
+      .map((line) => {
+        if (line === "data: [DONE]") {
+          return '<span class="st-sse-prefix">data:</span> <span class="st-sse-done">[DONE]</span>';
+        }
+        if (line.startsWith("data:")) {
+          const body = line.slice(5).trim();
+          return `<span class="st-sse-prefix">data:</span> ${highlightCode(body, "json")}`;
+        }
+        return escapeHtml(line);
+      })
+      .join("\n\n");
+  }
   return highlightCode(getExchangeRawJson(rec), "json");
 }
 
@@ -1436,7 +1508,7 @@ async function executeSingleTurn(text: string, useGuard: boolean, runToken: numb
     traceOpen: false,
     exchanges: [],
     inspectOpen: false,
-    inspectTab: "request",
+    inspectTab: "response",
     inspectIdx: 0,
     copiedInspect: false,
     guardEnabled: useGuard,
@@ -1466,8 +1538,20 @@ async function executeSingleTurn(text: string, useGuard: boolean, runToken: numb
         },
         onExchange: (ex) => {
           if (runToken !== activeRunToken) return;
-          record.exchanges.push(ex);
+          const rEx = reactive<LabHttpExchange>({
+            ...ex,
+            response: {
+              ...ex.response,
+              streamChunks: [...(ex.response.streamChunks || [])],
+            },
+          });
+          record.exchanges.push(rEx);
           record.inspectIdx = record.exchanges.length - 1;
+        },
+        onExchangeUpdate: (idx, patch) => {
+          if (runToken !== activeRunToken) return;
+          const target = record.exchanges[idx];
+          if (target) applyReactiveExchangePatch(target, patch);
         },
         onStep: (step, flowIdx, hint) => {
           if (runToken !== activeRunToken) return;
@@ -1481,7 +1565,7 @@ async function executeSingleTurn(text: string, useGuard: boolean, runToken: numb
       if (runToken !== activeRunToken) return false;
       record.answer = res.answer;
       record.totalMs = res.totalMs;
-      if (res.exchanges.length > record.exchanges.length) {
+      if (record.exchanges.length === 0 && res.exchanges.length > 0) {
         record.exchanges = res.exchanges;
         record.inspectIdx = Math.max(0, res.exchanges.length - 1);
       }
@@ -1502,8 +1586,47 @@ async function executeSingleTurn(text: string, useGuard: boolean, runToken: numb
       customSystemPrompt.value,
       modelCfg
     );
-    record.exchanges = exchanges;
-    record.inspectIdx = Math.max(0, exchanges.length - 1);
+
+    const preExchanges = exchanges.slice(0, -1);
+    const finalTemplate = exchanges[exchanges.length - 1];
+    const preTriggerMap = new Map<number, LabHttpExchange[]>();
+    preExchanges.forEach((ex, pIdx) => {
+      const stepIdx = Math.min(
+        Math.max(0, trace.length - 1),
+        Math.floor((pIdx * Math.max(1, trace.length)) / Math.max(1, preExchanges.length))
+      );
+      const list = preTriggerMap.get(stepIdx) || [];
+      list.push(ex);
+      preTriggerMap.set(stepIdx, list);
+    });
+
+    const streamPreExchange = async (exTpl: LabHttpExchange, totalWaitMs: number): Promise<boolean> => {
+      const liveEx = reactive<LabHttpExchange>({
+        ...exTpl,
+        response: {
+          ...exTpl.response,
+          latencyMs: 0,
+          isStream: true,
+          streaming: true,
+          streamChunks: [],
+        },
+      });
+      record.exchanges.push(liveEx);
+      record.inspectIdx = record.exchanges.length - 1;
+      const chunks = exTpl.response.streamChunks || [];
+      const tickMs = Math.max(18, Math.floor(totalWaitMs / Math.max(1, chunks.length)));
+      const targetMs = Math.max(40, exTpl.response.latencyMs || totalWaitMs);
+      for (let c = 0; c < chunks.length; c++) {
+        if (runToken !== activeRunToken) return false;
+        liveEx.response.streamChunks!.push(chunks[c]);
+        liveEx.response.latencyMs = Math.max(12, Math.round(((c + 1) / Math.max(1, chunks.length)) * targetMs));
+        await new Promise((r) => setTimeout(r, tickMs));
+      }
+      liveEx.response.streaming = false;
+      liveEx.response.latencyMs = targetMs;
+      return true;
+    };
+
     for (let i = 0; i < trace.length; i++) {
       if (runToken !== activeRunToken) return false;
       const stepObj = trace[i];
@@ -1515,20 +1638,77 @@ async function executeSingleTurn(text: string, useGuard: boolean, runToken: numb
       record.trace.push(stepObj);
       record.totalMs += stepObj.ms;
       scrollFeedBottom();
-      await new Promise((r) => setTimeout(r, currentSpeed.value.stepMs));
+
+      const triggered = preTriggerMap.get(i);
+      if (triggered && triggered.length > 0) {
+        const perExMs = Math.max(160, Math.floor(currentSpeed.value.stepMs / triggered.length));
+        for (const exTpl of triggered) {
+          const ok = await streamPreExchange(exTpl, perExMs);
+          if (!ok) return false;
+        }
+      } else {
+        await new Promise((r) => setTimeout(r, currentSpeed.value.stepMs));
+      }
     }
     if (runToken !== activeRunToken) return false;
 
     activeFlowIdx.value = flowCount;
     activeStepHint.value = "✍️ 正在流式生成答复...";
+
+    let liveFinalEx: LabHttpExchange | null = null;
+    const finalModel = String(finalTemplate?.request.body?.model || modelCfg.model || "deepseek-chat");
+    const finalChunkId = `chatcmpl-mock-${sc.num}-${finalTemplate?.attempt || 1}`;
+    if (finalTemplate) {
+      liveFinalEx = reactive<LabHttpExchange>({
+        ...finalTemplate,
+        response: {
+          ...finalTemplate.response,
+          latencyMs: 0,
+          isStream: true,
+          streaming: true,
+          streamChunks: [
+            makeSseChunkLine({ id: finalChunkId, model: finalModel, delta: { role: "assistant", content: "" }, finishReason: null }),
+          ],
+        },
+      });
+      const reasoningChunks = (finalTemplate.response.streamChunks || []).filter((line) =>
+        line.includes('"reasoning_content"')
+      );
+      for (const rc of reasoningChunks) {
+        liveFinalEx.response.streamChunks!.push(rc);
+      }
+      record.exchanges.push(liveFinalEx);
+      record.inspectIdx = record.exchanges.length - 1;
+    }
+
+    const streamT0 = performance.now();
     let idx = 0;
     while (idx < answer.length) {
       if (runToken !== activeRunToken) return false;
       const sp = currentSpeed.value;
-      record.answer += answer.slice(idx, idx + sp.charStep);
+      const delta = answer.slice(idx, idx + sp.charStep);
+      record.answer += delta;
       idx += sp.charStep;
+      if (liveFinalEx) {
+        liveFinalEx.response.streamChunks!.push(
+          makeSseChunkLine({ id: finalChunkId, model: finalModel, delta: { content: delta }, finishReason: null })
+        );
+        liveFinalEx.response.latencyMs = Math.max(15, Math.round(performance.now() - streamT0));
+      }
       scrollFeedBottom();
       await new Promise((r) => setTimeout(r, sp.charMs));
+    }
+    if (liveFinalEx) {
+      const finishReason = knobValues.maxTokens && Number(knobValues.maxTokens) <= 40 ? "length" : "stop";
+      liveFinalEx.response.streamChunks!.push(
+        makeSseChunkLine({ id: finalChunkId, model: finalModel, delta: {}, finishReason })
+      );
+      liveFinalEx.response.streamChunks!.push("data: [DONE]");
+      liveFinalEx.response.streaming = false;
+      liveFinalEx.response.latencyMs = Math.max(
+        liveFinalEx.response.latencyMs,
+        finalTemplate?.response.latencyMs || 120
+      );
     }
     activeStepHint.value = "✅ 回复完成（点击消息上方「执行轨迹」或「📦 请求/响应」查看完整细节）";
     markSceneTried(sc.id);
@@ -3149,8 +3329,36 @@ onBeforeUnmount(() => {
   border-color: var(--accent-border);
   color: var(--accent);
 }
+.st-inspect-btn.streaming {
+  border-color: var(--accent-border);
+}
 .st-inspect-btn.err {
   border-color: var(--warn-border);
+}
+.st-stream-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.st-stream-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-right: 3px;
+  vertical-align: middle;
+  animation: stPulse 1.1s ease-in-out infinite;
+}
+@keyframes stPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.75); }
 }
 .st-inspect-panel {
   width: 100%;
@@ -3176,10 +3384,35 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 .st-inspect-endpoint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
   font-size: 11.5px;
   color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   word-break: break-all;
+}
+.st-sse-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-border);
+  color: var(--ok-text);
+}
+.st-inspect-code :deep(.st-sse-prefix) {
+  color: var(--accent);
+  font-weight: 700;
+}
+.st-inspect-code :deep(.st-sse-done) {
+  color: var(--ok-text);
+  font-weight: 700;
+}
+.st-inspect-code :deep(.st-sse-wait) {
+  color: var(--text-muted);
+  font-style: italic;
 }
 .st-inspect-code {
   margin: 0 !important;

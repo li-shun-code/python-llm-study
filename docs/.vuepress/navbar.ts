@@ -41,6 +41,18 @@ export default navbar([
             link: "/capstone/live-demo",
           },
           {
+            text: "📊 数语 Copilot · AI Text2SQL 问数",
+            link: "/capstone/data-copilot-demo",
+          },
+          {
+            text: "⚖️ 法盾 Audit · AI 合同审查与风控",
+            link: "/capstone/contract-audit-demo",
+          },
+          {
+            text: "🔬 智研 Studio · 多智能体深度研报",
+            link: "/capstone/deep-research-demo",
+          },
+          {
             text: "🛠️ 8 大排坑手册与 ReAct 专题",
             link: "/agent-lab/llm-pitfalls-solutions",
           },

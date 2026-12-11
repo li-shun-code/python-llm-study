@@ -94,13 +94,15 @@ const TIERS: RoadTier[] = [
   {
     category: "ai",
     badge: "体系二 · AI 实验与全栈实战",
-    name: "场景实验室（12 关）+ 企业级智能客服实战",
-    desc: "边拆边跑实时看轨迹，最终合体成可运维的双端 AI 客服系统",
+    name: "场景实验室（12 关）+ 4 大完整企业级 AI 应用工作台",
+    desc: "全部支持零 Key 开箱试玩 + 直连真模型流式响应 + 数据热更新 + 完整源码教程",
     nodes: [
-      { code: "LAB 1-12", title: "12 关 Agent 场景实验室", tip: "零 Key 跑通对话→RAG→ReAct→Harness 实时轨迹与源码", path: "/agent-lab/01-chat-mvp.html", tag: "互动实验", tagType: "core" },
+      { code: "LAB 1-12", title: "12 关 Agent 场景实验室", tip: "零 Key 跑通对话→RAG→ReAct→Harness 实时流式轨迹", path: "/agent-lab/01-chat-mvp.html", tag: "互动实验", tagType: "core" },
       { code: "专题+排坑", title: "ReAct / Harness 与 8 大排坑", tip: "彻底解决模型幻觉、JSON 格式错乱、工具死循环与失忆", path: "/agent-lab/llm-pitfalls-solutions.html", tag: "高频必看", tagType: "core" },
-      { code: "LIVE", title: "在线体验：智能客服 v2.0", tip: "零后端直接玩 4 大工作台、大额审批与知识库热更新", path: "/capstone/live-demo.html", tag: "在线试玩", tagType: "core" },
-      { code: "25-28", title: "智能客服从零全栈实现", tip: "7 张数据库表、混合 RAG + 5 大工具、双端 UI 与端到端验收", path: "/capstone/25-cs-overview-and-data.html", tag: "全栈终章", tagType: "extra" },
+      { code: "应用 1", title: "智能客服 v2.0（双端闭环）", tip: "混合 RAG + 工具调用 + 大额退款 HIL 审批 + 知识库热更新", path: "/capstone/live-demo.html", tag: "在线试玩", tagType: "core" },
+      { code: "应用 2", title: "数语 Copilot（Text2SQL 问数）", tip: "语义层口径 + 只读 SQL 注入护栏 + 实时订单表 + 柱状图", path: "/capstone/data-copilot-demo.html", tag: "新应用", tagType: "core" },
+      { code: "应用 3", title: "法盾 Audit（合同审查风控）", tip: "条款切分 + 红线 RAG + 原文/修订 Diff + 法务 HIL 审批", path: "/capstone/contract-audit-demo.html", tag: "新应用", tagType: "core" },
+      { code: "应用 4", title: "智研 Studio（多 Agent 研报）", tip: "Planner→Researcher→Writer→Evaluator→Optimizer 反思闭环", path: "/capstone/deep-research-demo.html", tag: "新应用", tagType: "core" },
     ],
   },
   {

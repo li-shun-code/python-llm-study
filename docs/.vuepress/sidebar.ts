@@ -127,10 +127,10 @@ export default sidebar({
     },
   ],
 
-  // 分区 5：只在进入 /capstone/ 时显示智能客服从零实战侧边栏
+  // 分区 5：只在进入 /capstone/ 时显示综合大模型实战侧边栏
   "/capstone/": [
     {
-      text: "终章：从零实现企业级智能客服",
+      text: "实战一：企业级智能客服（25~28）",
       collapsible: false,
       children: [
         "live-demo.md",
@@ -139,6 +139,18 @@ export default sidebar({
         "27-cs-agent-and-ui.md",
         "28-cs-run-and-next-steps.md",
         "github-pages-guide.md",
+      ],
+    },
+    {
+      text: "更多完整大模型应用案例（29~31）",
+      collapsible: false,
+      children: [
+        "data-copilot-demo.md",
+        "29-data-copilot-guide.md",
+        "contract-audit-demo.md",
+        "30-contract-audit-guide.md",
+        "deep-research-demo.md",
+        "31-deep-research-guide.md",
       ],
     },
   ],

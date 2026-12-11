@@ -68,9 +68,13 @@
     </div>
 
     <!-- 主体三栏工作台：左侧目录 / 中间对话框 / 右侧本关教程 -->
-    <div class="st-workspace">
+    <div :class="['st-workspace', { resizing: Boolean(resizingSide) }]">
       <!-- 左栏：20 关目录 -->
-      <aside v-show="showLeft || mobilePane === 'nav'" :class="['st-left', { 'mobile-show': mobilePane === 'nav' }]">
+      <aside
+        v-show="showLeft || mobilePane === 'nav'"
+        :class="['st-left', { 'mobile-show': mobilePane === 'nav' }]"
+        :style="{ width: leftWidth + 'px' }"
+      >
         <div class="st-left-prog">
           <div class="st-left-prog-top">
             <span>实验室进度</span>
@@ -121,6 +125,16 @@
           </a>
         </div>
       </aside>
+
+      <div
+        v-show="showLeft"
+        :class="['st-resizer', { active: resizingSide === 'left' }]"
+        role="separator"
+        aria-orientation="vertical"
+        title="拖动调整左侧目录宽度，双击恢复默认"
+        @pointerdown="startResize('left', $event)"
+        @dblclick="resetPaneWidth('left')"
+      ></div>
 
       <!-- 中栏：真实对话交互区 -->
       <main :class="['st-center', { 'mobile-show': mobilePane === 'play' }]">
@@ -587,8 +601,22 @@
         </div>
       </main>
 
+      <div
+        v-show="showRight"
+        :class="['st-resizer', { active: resizingSide === 'right' }]"
+        role="separator"
+        aria-orientation="vertical"
+        title="拖动调整右侧教程宽度，双击恢复默认"
+        @pointerdown="startResize('right', $event)"
+        @dblclick="resetPaneWidth('right')"
+      ></div>
+
       <!-- 右栏：本关教程 / 核心源码 / 改 Bug 挑战 -->
-      <aside v-show="showRight || mobilePane === 'doc'" :class="['st-right', { 'mobile-show': mobilePane === 'doc' }]">
+      <aside
+        v-show="showRight || mobilePane === 'doc'"
+        :class="['st-right', { 'mobile-show': mobilePane === 'doc' }]"
+        :style="{ width: rightWidth + 'px' }"
+      >
         <div class="st-right-tabs">
           <button
             type="button"
@@ -973,6 +1001,14 @@ const STUDIO_CFG_KEY = "py_llm_study_toy_lab_cfg_v1";
 const STUDIO_THEME_KEY = "py_llm_study_toy_theme_v1";
 const STUDIO_PROGRESS_KEY = "py_llm_study_toy_studio_progress_v1";
 const STUDIO_CODE_LANG_KEY = "py_llm_study_toy_code_lang_v1";
+const STUDIO_LAYOUT_KEY = "py_llm_study_toy_layout_v1";
+const DEFAULT_LEFT_WIDTH = 256;
+const DEFAULT_RIGHT_WIDTH = 420;
+const MIN_LEFT_WIDTH = 180;
+const MAX_LEFT_WIDTH = 440;
+const MIN_RIGHT_WIDTH = 280;
+const MAX_RIGHT_WIDTH = 760;
+const MIN_CENTER_WIDTH = 320;
 const totalScenes = AGENT_SCENES.length;
 
 const CODE_LANGS: { key: CodeLang; label: string; note: string }[] = [
@@ -984,6 +1020,82 @@ const CODE_LANGS: { key: CodeLang; label: string; note: string }[] = [
 const isDark = ref(false);
 const showLeft = ref(true);
 const showRight = ref(true);
+const leftWidth = ref(DEFAULT_LEFT_WIDTH);
+const rightWidth = ref(DEFAULT_RIGHT_WIDTH);
+const resizingSide = ref<"left" | "right" | null>(null);
+let resizeStartX = 0;
+let resizeStartWidth = 0;
+
+function clampPaneWidth(side: "left" | "right", rawWidth: number): number {
+  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1440;
+  if (side === "left") {
+    const otherWidth = showRight.value ? rightWidth.value : 0;
+    const maxAllowed = Math.max(
+      MIN_LEFT_WIDTH,
+      Math.min(MAX_LEFT_WIDTH, viewportWidth - otherWidth - MIN_CENTER_WIDTH),
+    );
+    return Math.round(Math.min(Math.max(rawWidth, MIN_LEFT_WIDTH), maxAllowed));
+  }
+  const otherWidth = showLeft.value ? leftWidth.value : 0;
+  const maxAllowed = Math.max(
+    MIN_RIGHT_WIDTH,
+    Math.min(MAX_RIGHT_WIDTH, viewportWidth - otherWidth - MIN_CENTER_WIDTH),
+  );
+  return Math.round(Math.min(Math.max(rawWidth, MIN_RIGHT_WIDTH), maxAllowed));
+}
+
+function saveLayoutWidths() {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(
+      STUDIO_LAYOUT_KEY,
+      JSON.stringify({ left: leftWidth.value, right: rightWidth.value }),
+    );
+  } catch {
+    // 忽略
+  }
+}
+
+function onResizeMove(e: PointerEvent) {
+  if (!resizingSide.value) return;
+  const deltaX = e.clientX - resizeStartX;
+  if (resizingSide.value === "left") {
+    leftWidth.value = clampPaneWidth("left", resizeStartWidth + deltaX);
+  } else {
+    rightWidth.value = clampPaneWidth("right", resizeStartWidth - deltaX);
+  }
+}
+
+function stopResize() {
+  if (!resizingSide.value) return;
+  resizingSide.value = null;
+  if (typeof window !== "undefined") {
+    window.removeEventListener("pointermove", onResizeMove);
+    window.removeEventListener("pointerup", stopResize);
+    window.removeEventListener("pointercancel", stopResize);
+  }
+  saveLayoutWidths();
+}
+
+function startResize(side: "left" | "right", e: PointerEvent) {
+  if (e.button !== 0 || typeof window === "undefined") return;
+  e.preventDefault();
+  resizingSide.value = side;
+  resizeStartX = e.clientX;
+  resizeStartWidth = side === "left" ? leftWidth.value : rightWidth.value;
+  window.addEventListener("pointermove", onResizeMove);
+  window.addEventListener("pointerup", stopResize);
+  window.addEventListener("pointercancel", stopResize);
+}
+
+function resetPaneWidth(side: "left" | "right") {
+  if (side === "left") {
+    leftWidth.value = clampPaneWidth("left", DEFAULT_LEFT_WIDTH);
+  } else {
+    rightWidth.value = clampPaneWidth("right", DEFAULT_RIGHT_WIDTH);
+  }
+  saveLayoutWidths();
+}
 const showDebug = ref(false);
 const showConfigModal = ref(false);
 const showBackupModal = ref(false);
@@ -1795,6 +1907,18 @@ function hydrateLocalData() {
         restoreSceneQuiz(currentSceneId.value);
       }
     }
+    const savedLayout = localStorage.getItem(STUDIO_LAYOUT_KEY);
+    if (savedLayout) {
+      const parsed = JSON.parse(savedLayout);
+      if (parsed && typeof parsed === "object") {
+        if (typeof parsed.left === "number" && Number.isFinite(parsed.left)) {
+          leftWidth.value = clampPaneWidth("left", parsed.left);
+        }
+        if (typeof parsed.right === "number" && Number.isFinite(parsed.right)) {
+          rightWidth.value = clampPaneWidth("right", parsed.right);
+        }
+      }
+    }
   } catch {
     // 忽略
   }
@@ -1844,6 +1968,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopRunning();
+  stopResize();
   if (typeof window !== "undefined") {
     window.removeEventListener("hashchange", syncFromHash);
     window.removeEventListener("site-config-imported", hydrateLocalData);
@@ -2027,6 +2152,40 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex;
   overflow: hidden;
+}
+
+.st-workspace.resizing,
+.st-workspace.resizing * {
+  user-select: none !important;
+  cursor: col-resize !important;
+}
+
+.st-resizer {
+  width: 6px;
+  margin: 0 -3px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  position: relative;
+  z-index: 10;
+  touch-action: none;
+  background: transparent;
+}
+
+.st-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+
+.st-resizer:hover::after,
+.st-resizer.active::after {
+  background: var(--accent);
 }
 
 /* 左栏目录 */
@@ -3473,6 +3632,7 @@ onBeforeUnmount(() => {
   .st-mobile-scene-title { display: inline-block; }
   .st-head-right { gap: 5px; flex-shrink: 0; }
   .st-mobile-bar { display: grid; }
+  .st-resizer { display: none !important; }
   .st-left, .st-center, .st-right {
     display: none !important;
     width: 100% !important;

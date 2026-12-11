@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>步进图解：跨网段转发中 IP 不变 vs MAC 逐跳变</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #fff; color: #0f172a; padding: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .step-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 4px 10px; border-radius: 999px; }
+  .stage { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .topo { display: flex; align-items: center; justify-content: space-between; gap: 6px; overflow-x: auto; padding: 8px 4px; }
+  .node { min-width: 118px; border: 2px solid #cbd5e1; background: #fff; border-radius: 10px; padding: 8px; text-align: center; transition: all 0.25s; }
+  .node.active { border-color: #2563eb; background: #eff6ff; box-shadow: 0 2px 10px rgba(37,99,235,0.16); transform: translateY(-2px); }
+  .node-name { font-size: 12.5px; font-weight: 800; color: #0f172a; }
+  .node-info { font-size: 10.5px; color: #475569; margin-top: 3px; font-family: ui-monospace, monospace; line-height: 1.4; }
+  .link { flex: 1; min-width: 34px; height: 3px; background: #cbd5e1; position: relative; border-radius: 2px; }
+  .link.on { background: #2563eb; }
+  .link-tag { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 10px; font-weight: 700; color: #2563eb; white-space: nowrap; }
+  .hdr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 600px) { .hdr-grid { grid-template-columns: 1fr; } }
+  .hdr-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .hdr-card h4 { font-size: 11.5px; color: #64748b; margin-bottom: 6px; }
+  .pill-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-family: ui-monospace, monospace; font-size: 12.5px; font-weight: 700; }
+  .pill { padding: 4px 8px; border-radius: 6px; }
+  .pill.ip { background: #f3e8ff; color: #6b21a8; }
+  .pill.mac { background: #fef3c7; color: #92400e; }
+  .pill.changed { outline: 2px solid #f59e0b; }
+  .explain { background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 10px 12px; font-size: 12.5px; color: #1e3a8a; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="btns">
+      <button class="btn" id="prevBtn">← 上一步</button>
+      <button class="btn primary" id="nextBtn">下一步 →</button>
+      <button class="btn" id="playBtn">▶ 自动播放</button>
+      <button class="btn" id="resetBtn">↻ 重置</button>
+    </div>
+    <span class="step-tag" id="stepTag">步骤 1 / 6</span>
+  </div>
+
+  <div class="stage">
+    <div class="topo" id="topo"></div>
+    <div class="hdr-grid">
+      <div class="hdr-card">
+        <h4>🌐 网络层 IP 首部（全程锁死不变！）</h4>
+        <div class="pill-row" id="ipRow"></div>
+      </div>
+      <div class="hdr-card">
+        <h4>🏷️ 数据链路层 MAC 帧头（每过一台路由器就重写！）</h4>
+        <div class="pill-row" id="macRow"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="explain" id="explain"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  const h = Math.ceil((document.querySelector(".wrap")?.getBoundingClientRect().height || 380) + 32);
+  window.parent?.postMessage({ type: "anim-resize", height: h }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap"));
+
+const NODES = [
+  { id: "A", name: "💻 电脑 A", info: "IP: 192.168.1.10\nMAC: AA:AA" },
+  { id: "SW", name: "🔀 交换机", info: "二层设备\n不改 IP 也不改 MAC" },
+  { id: "R1", name: "📡 路由器 R1", info: "左口 MAC: R1-L\n右口 MAC: R1-R" },
+  { id: "B", name: "🖥️ 服务器 B", info: "IP: 10.0.0.88\nMAC: BB:BB" },
+];
+
+const STEPS = [
+  { active: "A", link: -1, ip: ["192.168.1.10", "10.0.0.88"], mac: ["AA:AA", "???（需 ARP）"], ch: false, msg: "① 电脑 A 想给 10.0.0.88 发包。用子网掩码一算，发现不在同一局域网！所以必须先交给默认网关 R1。但 A 还不知道 R1 左口的 MAC。" },
+  { active: "A", link: 0, linkText: "ARP 广播", ip: ["192.168.1.10", "10.0.0.88"], mac: ["AA:AA", "FF:FF (广播)"], ch: true, msg: "② 电脑 A 在局域网发 ARP 广播：“谁是网关 192.168.1.1？告诉我你的 MAC！”交换机泛洪后，R1 回复：“我左口 MAC 是 R1-L！”" },
+  { active: "SW", link: 0, linkText: "数据帧", ip: ["192.168.1.10", "10.0.0.88"], mac: ["AA:AA", "R1-L"], ch: false, msg: "③ 电脑 A 填好目的 MAC = R1-L 发出。交换机收到后记录“AA:AA 在 1 号口”，直接透传给 R1——注意：交换机既不改 IP 也不改 MAC！" },
+  { active: "R1", link: 1, linkText: "查路由表", ip: ["192.168.1.10", "10.0.0.88"], mac: ["剥离旧帧头", "准备重新封帧"], ch: true, msg: "④ 路由器 R1 收到帧，拆掉旧 MAC 头，看目的 IP = 10.0.0.88，查路由表决定从右口发往 10.0.0.0/24 网段，同时 TTL 减 1。" },
+  { active: "R1", link: 2, linkText: "新 MAC 帧", ip: ["192.168.1.10", "10.0.0.88"], mac: ["R1-R", "BB:BB"], ch: true, msg: "⑤ R1 通过右口 ARP 查到服务器 B 的 MAC = BB:BB，立刻贴上全新 MAC 帧头（源=R1-R，目的=BB:BB）！注意看左边：源 IP 和目的 IP 纹丝未动！" },
+  { active: "B", link: 2, linkText: "精准送达 ✅", ip: ["192.168.1.10", "10.0.0.88"], mac: ["R1-R", "BB:BB"], ch: false, msg: "⑥ 服务器 B 顺利收包！记住黄金铁律：跨网段通信（无 NAT 时），源/目的 IP 全程不变（机票起点终点），源/目的 MAC 每经过一台路由器就换一次（每段换乘车票）！" },
+];
+
+let idx = 0, timer = null;
+function render() {
+  const s = STEPS[idx];
+  let html = "";
+  NODES.forEach((n, i) => {
+    html += `<div class="node ${s.active === n.id ? "active" : ""}"><div class="node-name">${n.name}</div><div class="node-info">${n.info.replace(/\n/g, "<br/>")}</div></div>`;
+    if (i < NODES.length - 1) {
+      const on = s.link === i;
+      html += `<div class="link ${on ? "on" : ""}">${on ? `<span class="link-tag">${s.linkText}</span>` : ""}</div>`;
+    }
+  });
+  document.getElementById("topo").innerHTML = html;
+  document.getElementById("ipRow").innerHTML = `<span class="pill ip">源 IP: ${s.ip[0]}</span><span>→</span><span class="pill ip">目的 IP: ${s.ip[1]}</span>`;
+  document.getElementById("macRow").innerHTML = `<span class="pill mac ${s.ch ? "changed" : ""}">源 MAC: ${s.mac[0]}</span><span>→</span><span class="pill mac ${s.ch ? "changed" : ""}">目的 MAC: ${s.mac[1]}</span>`;
+  document.getElementById("explain").textContent = s.msg;
+  document.getElementById("stepTag").textContent = `步骤 ${idx + 1} / ${STEPS.length}`;
+  document.getElementById("prevBtn").disabled = idx === 0;
+  document.getElementById("nextBtn").disabled = idx === STEPS.length - 1;
+  notifyHeight();
+}
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ 自动播放"; } }
+document.getElementById("prevBtn").onclick = () => { stopPlay(); if (idx > 0) idx--; render(); };
+document.getElementById("nextBtn").onclick = () => { stopPlay(); if (idx < STEPS.length - 1) idx++; render(); };
+document.getElementById("resetBtn").onclick = () => { stopPlay(); idx = 0; render(); };
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { stopPlay(); return; }
+  if (idx === STEPS.length - 1) idx = 0;
+  document.getElementById("playBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => { if (idx < STEPS.length - 1) { idx++; render(); } else stopPlay(); }, 1600);
+};
+render();
+</script>
+</body>
+</html>

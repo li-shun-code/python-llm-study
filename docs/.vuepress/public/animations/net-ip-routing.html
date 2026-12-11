@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>步进图解：IP 数据报 MTU 分片与目的主机重组</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #fff; color: #0f172a; padding: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .step-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 4px 10px; border-radius: 999px; }
+  .stage { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .big-pkt { display: flex; border: 2px solid #7c3aed; border-radius: 9px; overflow: hidden; background: #fff; }
+  .big-hdr { background: #7c3aed; color: #fff; padding: 10px 12px; font-size: 12px; font-weight: 700; min-width: 90px; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+  .big-body { flex: 1; padding: 10px 12px; font-size: 12.5px; color: #4c1d95; background: #faf5ff; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+  .frags { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 640px) { .frags { grid-template-columns: 1fr; } }
+  .frag { border: 1.5px solid #cbd5e1; border-radius: 9px; background: #fff; padding: 10px; opacity: 0.25; transition: all 0.25s; }
+  .frag.show { opacity: 1; border-color: #2563eb; background: #eff6ff; }
+  .frag.merged { opacity: 1; border-color: #10b981; background: #f0fdf4; }
+  .frag-t { font-size: 12.5px; font-weight: 800; color: #0f172a; margin-bottom: 6px; }
+  .kv { font-family: ui-monospace, monospace; font-size: 11.5px; color: #334155; line-height: 1.6; }
+  .kv b { color: #1d4ed8; }
+  .explain { background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 10px 12px; font-size: 12.5px; color: #1e3a8a; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="btns">
+      <button class="btn" id="prevBtn">← 上一步</button>
+      <button class="btn primary" id="nextBtn">下一步 →</button>
+      <button class="btn" id="playBtn">▶ 自动播放</button>
+      <button class="btn" id="resetBtn">↻ 重置</button>
+    </div>
+    <span class="step-tag" id="stepTag">步骤 1 / 5</span>
+  </div>
+
+  <div class="stage">
+    <div class="big-pkt">
+      <div class="big-hdr">原 IP 首部<br/><small>20 字节</small></div>
+      <div class="big-body" id="origText">原始 IP 数据报：总长 3820B（数据载荷 3800B，ID = 12345）｜ 即将通过 MTU = 1500B 的以太网</div>
+    </div>
+    <div class="frags" id="frags"></div>
+  </div>
+
+  <div class="explain" id="explain"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  const h = Math.ceil((document.querySelector(".wrap")?.getBoundingClientRect().height || 380) + 32);
+  window.parent?.postMessage({ type: "anim-resize", height: h }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap"));
+
+const FRAGS = [
+  { title: "📦 第 1 片（0 ~ 1479 字节）", total: 1500, data: 1480, mf: 1, off: 0, note: "1480 ÷ 8 = 185（刚好整除！）" },
+  { title: "📦 第 2 片（1480 ~ 2959 字节）", total: 1500, data: 1480, mf: 1, off: 185, note: "起始 1480 ÷ 8 = 185" },
+  { title: "📦 第 3 片（2960 ~ 3799 字节）", total: 860, data: 840, mf: 0, off: 370, note: "起始 2960 ÷ 8 = 370，MF=0 结束" },
+];
+
+const STEPS = [
+  { show: 0, merged: false, msg: "① 一个总长 3820 字节的 IP 大包（20B 首部 + 3800B 数据）到达路由器，出口是以太网，最大传输单元 MTU 只有 1500 字节，直接发不过去！必须分片。" },
+  { show: 1, merged: false, msg: "② 切第 1 片：1500 - 20B首部 = 1480B（刚好是 8 的倍数！）。贴上相同标识 ID=12345，MF=1（表示后面还有片），片偏移 = 0。" },
+  { show: 2, merged: false, msg: "③ 切第 2 片：再装 1480B 数据（从第 1480 字节开始）。片偏移以 8 字节为单位，所以填 1480 ÷ 8 = 185！后面还有数据，MF 仍为 1。" },
+  { show: 3, merged: false, msg: "④ 切第 3 片：剩下 3800 - 1480 - 1480 = 840B，加上 20B 首部总长 860B。片偏移 = 2960 ÷ 8 = 370，因为是最后一片，把 MF 置为 0！" },
+  { show: 3, merged: true, msg: "⑤ 重组规律：中间路由器只管转发，绝不重组！直到 3 片全部抵达【最终目的主机】，按相同 ID=12345 归类，再按片偏移 0 → 185 → 370 完美拼回 3800B 原数据！" },
+];
+
+let idx = 0, timer = null;
+function render() {
+  const s = STEPS[idx];
+  document.getElementById("frags").innerHTML = FRAGS.map((f, i) => {
+    const cls = s.merged ? "frag merged" : (i < s.show ? "frag show" : "frag");
+    return `<div class="${cls}">
+      <div class="frag-t">${f.title}</div>
+      <div class="kv">
+        ID = <b>12345</b> ｜ 总长 = <b>${f.total}B</b><br/>
+        数据载荷 = <b>${f.data}B</b><br/>
+        标志 MF = <b>${f.mf}</b> ｜ 片偏移 = <b>${f.off}</b><br/>
+        <span style="color:#64748b">${f.note}</span>
+      </div>
+    </div>`;
+  }).join("");
+  document.getElementById("explain").textContent = s.msg;
+  document.getElementById("stepTag").textContent = `步骤 ${idx + 1} / ${STEPS.length}`;
+  document.getElementById("prevBtn").disabled = idx === 0;
+  document.getElementById("nextBtn").disabled = idx === STEPS.length - 1;
+  notifyHeight();
+}
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ 自动播放"; } }
+document.getElementById("prevBtn").onclick = () => { stopPlay(); if (idx > 0) idx--; render(); };
+document.getElementById("nextBtn").onclick = () => { stopPlay(); if (idx < STEPS.length - 1) idx++; render(); };
+document.getElementById("resetBtn").onclick = () => { stopPlay(); idx = 0; render(); };
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { stopPlay(); return; }
+  if (idx === STEPS.length - 1) idx = 0;
+  document.getElementById("playBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => { if (idx < STEPS.length - 1) { idx++; render(); } else stopPlay(); }, 1600);
+};
+render();
+</script>
+</body>
+</html>

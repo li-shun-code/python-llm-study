@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>步进图解：DNS 递归 + 迭代查询完整过程</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #fff; color: #0f172a; padding: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .step-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 4px 10px; border-radius: 999px; }
+  .stage { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 12px; align-items: center; }
+  @media (max-width: 640px) { .stage { grid-template-columns: 1fr; } }
+  .box { border: 2px solid #cbd5e1; background: #fff; border-radius: 10px; padding: 10px; text-align: center; transition: all 0.25s; }
+  .box.active { border-color: #2563eb; background: #eff6ff; box-shadow: 0 2px 10px rgba(37,99,235,0.16); transform: scale(1.03); }
+  .box.done { border-color: #10b981; background: #f0fdf4; }
+  .box-t { font-size: 13px; font-weight: 800; color: #0f172a; }
+  .box-s { font-size: 11px; color: #64748b; margin-top: 3px; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  .badge { display: inline-block; margin-top: 6px; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #e0e7ff; color: #3730a3; }
+  .explain { background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 10px 12px; font-size: 12.5px; color: #1e3a8a; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="btns">
+      <button class="btn" id="prevBtn">← 上一步</button>
+      <button class="btn primary" id="nextBtn">下一步 →</button>
+      <button class="btn" id="playBtn">▶ 自动播放</button>
+      <button class="btn" id="resetBtn">↻ 重置</button>
+    </div>
+    <span class="step-tag" id="stepTag">步骤 1 / 6</span>
+  </div>
+
+  <div class="stage">
+    <div class="box" id="nClient">
+      <div class="box-t">🌐 你的浏览器</div>
+      <div class="box-s">想访问 api.openai.com</div>
+      <div class="badge" id="bClient">查本地缓存 / hosts</div>
+    </div>
+    <div class="box" id="nLocal">
+      <div class="box-t">🏢 本地 DNS 服务器</div>
+      <div class="box-s">运营商 / 223.5.5.5 / 8.8.8.8</div>
+      <div class="badge" id="bLocal">替你跑腿（迭代查询）</div>
+    </div>
+    <div class="col">
+      <div class="box" id="nRoot">
+        <div class="box-t">🌍 根域名服务器（.）</div>
+        <div class="box-s">全球 13 组逻辑根（任播镜像）</div>
+      </div>
+      <div class="box" id="nTld">
+        <div class="box-t">🏷️ 顶级域服务器（.com）</div>
+        <div class="box-s">管理所有 .com 域名</div>
+      </div>
+      <div class="box" id="nAuth">
+        <div class="box-t">🔑 权威 DNS（openai.com）</div>
+        <div class="box-s">握有最终真实 A 记录！</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="explain" id="explain"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  const h = Math.ceil((document.querySelector(".wrap")?.getBoundingClientRect().height || 380) + 32);
+  window.parent?.postMessage({ type: "anim-resize", height: h }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap"));
+
+const STEPS = [
+  { act: ["nClient"], done: [], msg: "① 你在浏览器输入 api.openai.com。电脑先查【浏览器缓存 → 操作系统缓存 → 本机 hosts 文件】，如果命中就直接拿 IP，根本不用发网络包！" },
+  { act: ["nClient", "nLocal"], done: [], msg: "② 本机没查到！你的电脑向【本地 DNS 服务器】发起【递归查询】（UDP 53 端口）：“大管家，不管你找谁，请一定帮我问出最终 IP！”" },
+  { act: ["nLocal", "nRoot"], done: ["nClient"], msg: "③ 本地 DNS 也没缓存，于是亲自跑腿做【迭代查询】：先问根服务器（.）：“api.openai.com 在哪？”根服务器不代查，只指路：“我不管具体域名，你去问 .com 顶级域服务器吧！”" },
+  { act: ["nLocal", "nTld"], done: ["nClient", "nRoot"], msg: "④ 本地 DNS 接着问【.com 顶级域服务器】。它也只指路：“openai.com 归他们自己的权威 DNS 管，地址给你，你去问它！”" },
+  { act: ["nLocal", "nAuth"], done: ["nClient", "nRoot", "nTld"], msg: "⑤ 本地 DNS 终于问到【openai.com 权威 DNS】！权威服务器精准回答：“api.openai.com 的 A 记录是 104.18.7.192，有效期 TTL=60 秒！”" },
+  { act: ["nClient", "nLocal"], done: ["nRoot", "nTld", "nAuth"], msg: "⑥ 本地 DNS 把结果缓存 60 秒（造福同小区下一个访问的人），并把 104.18.7.192 返回给你的浏览器！接下来就能正式发起 TCP 三次握手了！" },
+];
+
+const IDS = ["nClient", "nLocal", "nRoot", "nTld", "nAuth"];
+let idx = 0, timer = null;
+function render() {
+  const s = STEPS[idx];
+  IDS.forEach((id) => {
+    const el = document.getElementById(id);
+    el.className = "box" + (s.act.includes(id) ? " active" : (s.done.includes(id) ? " done" : ""));
+  });
+  document.getElementById("explain").textContent = s.msg;
+  document.getElementById("stepTag").textContent = `步骤 ${idx + 1} / ${STEPS.length}`;
+  document.getElementById("prevBtn").disabled = idx === 0;
+  document.getElementById("nextBtn").disabled = idx === STEPS.length - 1;
+  notifyHeight();
+}
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ 自动播放"; } }
+document.getElementById("prevBtn").onclick = () => { stopPlay(); if (idx > 0) idx--; render(); };
+document.getElementById("nextBtn").onclick = () => { stopPlay(); if (idx < STEPS.length - 1) idx++; render(); };
+document.getElementById("resetBtn").onclick = () => { stopPlay(); idx = 0; render(); };
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { stopPlay(); return; }
+  if (idx === STEPS.length - 1) idx = 0;
+  document.getElementById("playBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => { if (idx < STEPS.length - 1) { idx++; render(); } else stopPlay(); }, 1600);
+};
+render();
+</script>
+</body>
+</html>

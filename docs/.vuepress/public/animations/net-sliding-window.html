@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>步进图解：滑动窗口可靠传输（GBN 回退 N 帧 vs SR 选择重传）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #fff; color: #0f172a; padding: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn.mode { border-color: #7c3aed; color: #6d28d9; background: #faf5ff; }
+  .btn.mode.on { background: #7c3aed; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .step-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 4px 10px; border-radius: 999px; }
+  .stage { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow-x: auto; }
+  .row-wrap { display: flex; align-items: center; gap: 10px; min-width: 520px; }
+  .row-lbl { width: 76px; font-size: 12px; font-weight: 700; color: #475569; flex-shrink: 0; }
+  .cells { display: flex; gap: 6px; position: relative; padding: 6px; border-radius: 10px; }
+  .cell { width: 52px; height: 48px; border-radius: 8px; border: 2px solid #cbd5e1; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; transition: all 0.25s; }
+  .cell small { font-size: 9.5px; font-weight: 500; color: #64748b; }
+  .cell.acked { border-color: #10b981; background: #dcfce7; color: #166534; }
+  .cell.inwin { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+  .cell.lost { border-color: #ef4444; background: #fef2f2; color: #b91c1c; transform: scale(1.06); }
+  .cell.buf { border-color: #f59e0b; background: #fef3c7; color: #92400e; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: #475569; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+  .explain { background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 10px 12px; font-size: 12.5px; color: #1e3a8a; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="btns">
+      <button class="btn mode on" id="modeGbn">GBN（回退 N 帧）</button>
+      <button class="btn mode" id="modeSr">SR（选择重传）</button>
+      <button class="btn" id="prevBtn">← 上一步</button>
+      <button class="btn primary" id="nextBtn">下一步 →</button>
+      <button class="btn" id="playBtn">▶ 自动播放</button>
+    </div>
+    <span class="step-tag" id="stepTag">步骤 1 / 5</span>
+  </div>
+
+  <div class="stage">
+    <div class="row-wrap">
+      <div class="row-lbl">📤 发送窗口<br/><small>(W=4)</small></div>
+      <div class="cells" id="txRow"></div>
+    </div>
+    <div class="row-wrap">
+      <div class="row-lbl">📥 接收方<br/><small id="rxSub">(W=1)</small></div>
+      <div class="cells" id="rxRow"></div>
+    </div>
+    <div class="legend">
+      <span><i class="dot" style="background:#dcfce7;border:1px solid #10b981;"></i>已确认/已交付</span>
+      <span><i class="dot" style="background:#eff6ff;border:1px solid #2563eb;"></i>窗口内已发</span>
+      <span><i class="dot" style="background:#fef2f2;border:1px solid #ef4444;"></i>中途丢包/重传</span>
+      <span><i class="dot" style="background:#fef3c7;border:1px solid #f59e0b;"></i>乱序暂存缓存</span>
+    </div>
+  </div>
+
+  <div class="explain" id="explain"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  const h = Math.ceil((document.querySelector(".wrap")?.getBoundingClientRect().height || 380) + 32);
+  window.parent?.postMessage({ type: "anim-resize", height: h }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap"));
+
+const DATA = {
+  gbn: [
+    { tx: ["inwin","inwin","inwin","inwin","","",""], rx: ["","","","","","",""], msg: "①【GBN】窗口大小 W=4：发送方一口气流水线发出 0、1、2、3 号帧，不用傻等一个回信再发下一个！" },
+    { tx: ["acked","lost","inwin","inwin","","",""], rx: ["acked","","","","","",""], msg: "② 0 号安全到达并回复 ACK 0；但 1 号在半路不幸丢包！2、3 号随后到达接收方。" },
+    { tx: ["acked","lost","inwin","inwin","","",""], rx: ["acked","lost","lost","lost","","",""], msg: "③【GBN 痛点】因为 GBN 接收窗口只有 1（绝不缓存乱序包），收到 2、3 号时发现不是想要的 1 号，直接全扔掉！只重复回复 ACK 0。" },
+    { tx: ["acked","lost","lost","lost","","",""], rx: ["acked","","","","","",""], msg: "④ 发送方 1 号超时闹钟响了！GBN 只能“连坐重发”：把 1、2、3 号全部重传一遍，哪怕 2 和 3 刚才其实完好无损！" },
+    { tx: ["acked","acked","acked","acked","inwin","inwin",""], rx: ["acked","acked","acked","acked","","",""], msg: "⑤ 重传的 1、2、3 全部到达，接收方用“累积确认”回一个 ACK 3，发送窗口瞬间向前滑动到 4~7 号！" },
+  ],
+  sr: [
+    { tx: ["inwin","inwin","inwin","inwin","","",""], rx: ["","","","","","",""], msg: "①【SR 选择重传】发送窗口和接收窗口都是 W=4：发送方连续发出 0、1、2、3 号帧。" },
+    { tx: ["acked","lost","inwin","inwin","","",""], rx: ["acked","","buf","buf","","",""], msg: "② 0 号到达交付；1 号丢包；2、3 号到达后，SR 接收方【绝不丢弃】，而是先放进橙色缓存区暂存，并单独回复 ACK 2 和 ACK 3！" },
+    { tx: ["acked","lost","acked","acked","","",""], rx: ["acked","","buf","buf","","",""], msg: "③ 发送方收到 ACK 2 和 ACK 3，知道 2、3 没丢！只需等 1 号单独超时（或收到冗余确认），精准只重传 1 号这一帧！" },
+    { tx: ["acked","inwin","acked","acked","","",""], rx: ["acked","acked","buf","buf","","",""], msg: "④ 补发的 1 号顺利抵达！接收方把 1 号和缓存里的 2、3 号连成一片，一次性按序交付给上层应用！" },
+    { tx: ["acked","acked","acked","acked","inwin","inwin",""], rx: ["acked","acked","acked","acked","","",""], msg: "⑤ 窗口丝滑推进！SR 彻底消除了 GBN 的“好包陪葬重传”，是现代 TCP（开启 SACK 选项）的核心思想！" },
+  ],
+};
+
+let mode = "gbn", idx = 0, timer = null;
+function render() {
+  const steps = DATA[mode];
+  const s = steps[idx];
+  const label = { "": "待发", inwin: "在途", acked: "确认", lost: "丢/重", buf: "缓存" };
+  document.getElementById("txRow").innerHTML = s.tx.map((st, i) => `<div class="cell ${st}">${i}<small>${label[st] || ""}</small></div>`).join("");
+  document.getElementById("rxRow").innerHTML = s.rx.map((st, i) => `<div class="cell ${st}">${i}<small>${label[st] || "空"}</small></div>`).join("");
+  document.getElementById("rxSub").textContent = mode === "gbn" ? "(W=1 严格按序)" : "(W=4 可缓存)";
+  document.getElementById("explain").textContent = s.msg;
+  document.getElementById("stepTag").textContent = `步骤 ${idx + 1} / ${steps.length}`;
+  document.getElementById("prevBtn").disabled = idx === 0;
+  document.getElementById("nextBtn").disabled = idx === steps.length - 1;
+  document.getElementById("modeGbn").classList.toggle("on", mode === "gbn");
+  document.getElementById("modeSr").classList.toggle("on", mode === "sr");
+  notifyHeight();
+}
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ 自动播放"; } }
+document.getElementById("modeGbn").onclick = () => { stopPlay(); mode = "gbn"; idx = 0; render(); };
+document.getElementById("modeSr").onclick = () => { stopPlay(); mode = "sr"; idx = 0; render(); };
+document.getElementById("prevBtn").onclick = () => { stopPlay(); if (idx > 0) idx--; render(); };
+document.getElementById("nextBtn").onclick = () => { stopPlay(); if (idx < DATA[mode].length - 1) idx++; render(); };
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { stopPlay(); return; }
+  if (idx === DATA[mode].length - 1) idx = 0;
+  document.getElementById("playBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => { if (idx < DATA[mode].length - 1) { idx++; render(); } else stopPlay(); }, 1600);
+};
+render();
+</script>
+</body>
+</html>

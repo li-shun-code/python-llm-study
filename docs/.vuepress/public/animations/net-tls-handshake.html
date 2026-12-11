@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>步进图解：HTTPS / TLS 1.3 握手与混合加密原理</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #fff; color: #0f172a; padding: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .step-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 4px 10px; border-radius: 999px; }
+  .stage { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .lanes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .lane { background: #fff; border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 10px; font-size: 12px; }
+  .lane h4 { font-size: 12.5px; color: #0f172a; margin-bottom: 6px; }
+  .keys { display: flex; gap: 6px; flex-wrap: wrap; }
+  .key { font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: #f1f5f9; color: #475569; }
+  .key.pub { background: #dbeafe; color: #1d4ed8; }
+  .key.sym { background: #dcfce7; color: #166534; }
+  .key.cert { background: #fef3c7; color: #92400e; }
+  .flow { display: flex; flex-direction: column; gap: 7px; }
+  .item { border: 1.5px solid #e2e8f0; background: #fff; border-radius: 9px; padding: 8px 12px; opacity: 0.25; transition: all 0.25s; font-size: 12px; }
+  .item.done { opacity: 0.85; }
+  .item.cur { opacity: 1; border-color: #10b981; background: #f0fdf4; }
+  .item b { color: #0f766e; }
+  .explain { background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 10px 12px; font-size: 12.5px; color: #1e3a8a; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="btns">
+      <button class="btn" id="prevBtn">← 上一步</button>
+      <button class="btn primary" id="nextBtn">下一步 →</button>
+      <button class="btn" id="playBtn">▶ 自动播放</button>
+      <button class="btn" id="resetBtn">↻ 重置</button>
+    </div>
+    <span class="step-tag" id="stepTag">步骤 1 / 5</span>
+  </div>
+
+  <div class="stage">
+    <div class="lanes">
+      <div class="lane">
+        <h4>💻 浏览器手中掌握</h4>
+        <div class="keys" id="cKeys"></div>
+      </div>
+      <div class="lane">
+        <h4>🔒 服务器手中掌握</h4>
+        <div class="keys" id="sKeys"></div>
+      </div>
+    </div>
+    <div class="flow" id="flow"></div>
+  </div>
+
+  <div class="explain" id="explain"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  const h = Math.ceil((document.querySelector(".wrap")?.getBoundingClientRect().height || 400) + 32);
+  window.parent?.postMessage({ type: "anim-resize", height: h }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap"));
+
+const FLOW = [
+  "① ClientHello（浏览器 → 服务器）：TLS 版本 + 支持的加密套件 + 随机数 + 临时 ECDHE 公钥 A",
+  "② ServerHello + CA 证书 + Finished（服务器 → 浏览器）：选定套件 + 临时 ECDHE 公钥 B + CA 数字证书 + 签名",
+  "③ 浏览器本地校验 CA 证书链 + 独立算出相同对称会话密钥 K",
+  "④ Finished + 首条加密 HTTP 请求（浏览器 → 服务器）：正式用 AES-GCM 对称密钥 K 加密传输！",
+];
+
+const STEPS = [
+  { active: -1, ck: [["系统内置 CA 根证书", "cert"]], sk: [["CA 签发的站点证书", "cert"], ["站点私钥（绝密）", ""]], msg: "TCP 三次握手刚结束，准备进入 TLS 1.3 安全握手（只需 1 个 RTT，比 TLS 1.2 少一轮往返！）。" },
+  { active: 0, ck: [["CA 根证书", "cert"], ["临时 ECDHE 私钥 a / 公钥 A", "pub"]], sk: [["站点证书", "cert"], ["站点私钥", ""]], msg: "① ClientHello：浏览器不等服务器回应，直接把“随机数 + 临时 ECDHE 公钥 A”一口气发出去，省下整整 1 个 RTT！" },
+  { active: 1, ck: [["CA 根证书", "cert"], ["临时公钥 A", "pub"]], sk: [["站点证书", "cert"], ["临时公钥 B", "pub"], ["对称会话密钥 K ✅", "sym"]], msg: "② ServerHello：服务器生成临时公钥 B，立刻结合收到的 A 算出对称会话密钥 K，同时把 CA 证书和数字签名发回给浏览器！" },
+  { active: 2, ck: [["CA 验签通过 ✅", "cert"], ["独立算出对称密钥 K ✅", "sym"]], sk: [["对称会话密钥 K ✅", "sym"]], msg: "③ 身份防伪 + 密钥同步：浏览器用内置 CA 根证书验证站点证书（彻底防中间人伪造！），再结合 B 和自己的私钥 a 算出与服务器一模一样的对称密钥 K！" },
+  { active: 3, ck: [["AES-GCM 会话密钥 K 🔒", "sym"]], sk: [["AES-GCM 会话密钥 K 🔒", "sym"]], msg: "④ 混合加密大功告成！握手阶段用非对称加密验身份+商量密钥，后续所有 HTTP 业务数据全走极速的 AES 对称加密，既安全又飞快！" },
+];
+
+let idx = 0, timer = null;
+function render() {
+  const s = STEPS[idx];
+  document.getElementById("cKeys").innerHTML = s.ck.map(([t, c]) => `<span class="key ${c}">${t}</span>`).join("");
+  document.getElementById("sKeys").innerHTML = s.sk.map(([t, c]) => `<span class="key ${c}">${t}</span>`).join("");
+  document.getElementById("flow").innerHTML = FLOW.map((txt, i) => {
+    const cls = i === s.active ? "item cur" : (i < s.active ? "item done" : "item");
+    return `<div class="${cls}"><b>${txt.slice(0, 2)}</b>${txt.slice(2)}</div>`;
+  }).join("");
+  document.getElementById("explain").textContent = s.msg;
+  document.getElementById("stepTag").textContent = `步骤 ${idx + 1} / ${STEPS.length}`;
+  document.getElementById("prevBtn").disabled = idx === 0;
+  document.getElementById("nextBtn").disabled = idx === STEPS.length - 1;
+  notifyHeight();
+}
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ 自动播放"; } }
+document.getElementById("prevBtn").onclick = () => { stopPlay(); if (idx > 0) idx--; render(); };
+document.getElementById("nextBtn").onclick = () => { stopPlay(); if (idx < STEPS.length - 1) idx++; render(); };
+document.getElementById("resetBtn").onclick = () => { stopPlay(); idx = 0; render(); };
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { stopPlay(); return; }
+  if (idx === STEPS.length - 1) idx = 0;
+  document.getElementById("playBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => { if (idx < STEPS.length - 1) { idx++; render(); } else stopPlay(); }, 1600);
+};
+render();
+</script>
+</body>
+</html>

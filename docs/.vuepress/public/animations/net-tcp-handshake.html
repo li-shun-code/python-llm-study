@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>步进图解：TCP 三次握手与四次挥手（序号 + 状态机同步）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #fff; color: #0f172a; padding: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn.mode { border-color: #0f766e; color: #0f766e; background: #f0fdfa; }
+  .btn.mode.on { background: #0f766e; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .step-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 4px 10px; border-radius: 999px; }
+  .stage { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; display: grid; grid-template-columns: 165px 1fr 165px; gap: 10px; align-items: start; }
+  @media (max-width: 640px) { .stage { grid-template-columns: 1fr; } }
+  .host { background: #fff; border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 10px; text-align: center; }
+  .host-t { font-size: 13px; font-weight: 800; color: #0f172a; margin-bottom: 6px; }
+  .state { display: inline-block; font-family: ui-monospace, monospace; font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: #e2e8f0; color: #334155; }
+  .state.est { background: #dcfce7; color: #166534; }
+  .state.wait { background: #fef3c7; color: #92400e; }
+  .state.syn { background: #dbeafe; color: #1e40af; }
+  .arrows { display: flex; flex-direction: column; gap: 8px; }
+  .msg-row { border: 1.5px solid #e2e8f0; background: #fff; border-radius: 9px; padding: 8px 12px; opacity: 0.25; transition: all 0.25s; }
+  .msg-row.done { opacity: 0.85; border-color: #cbd5e1; }
+  .msg-row.cur { opacity: 1; border-color: #2563eb; background: #eff6ff; box-shadow: 0 2px 8px rgba(37,99,235,0.14); }
+  .dir { font-size: 11px; font-weight: 800; color: #2563eb; margin-bottom: 2px; }
+  .pkt { font-family: ui-monospace, monospace; font-size: 12px; font-weight: 700; color: #0f172a; }
+  .explain { background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 10px 12px; font-size: 12.5px; color: #1e3a8a; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="btns">
+      <button class="btn mode on" id="mHand">🤝 三次握手（建连）</button>
+      <button class="btn mode" id="mWave">👋 四次挥手（断开）</button>
+      <button class="btn" id="prevBtn">← 上一步</button>
+      <button class="btn primary" id="nextBtn">下一步 →</button>
+      <button class="btn" id="playBtn">▶ 自动播放</button>
+    </div>
+    <span class="step-tag" id="stepTag">步骤 1 / 4</span>
+  </div>
+
+  <div class="stage">
+    <div class="host">
+      <div class="host-t">💻 客户端（Client）</div>
+      <div class="state" id="cState">CLOSED</div>
+    </div>
+    <div class="arrows" id="arrows"></div>
+    <div class="host">
+      <div class="host-t">🖥️ 服务器（Server）</div>
+      <div class="state" id="sState">LISTEN</div>
+    </div>
+  </div>
+
+  <div class="explain" id="explain"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  const h = Math.ceil((document.querySelector(".wrap")?.getBoundingClientRect().height || 380) + 32);
+  window.parent?.postMessage({ type: "anim-resize", height: h }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap"));
+
+const SCENES = {
+  hand: {
+    msgs: [
+      { dir: "① 客户端 ──────▶ 服务器", pkt: "SYN=1, seq=100" },
+      { dir: "② 客户端 ◀────── 服务器", pkt: "SYN=1, ACK=1, seq=300, ack=101" },
+      { dir: "③ 客户端 ──────▶ 服务器", pkt: "ACK=1, seq=101, ack=301" },
+    ],
+    steps: [
+      { active: -1, cs: ["CLOSED", ""], ss: ["LISTEN", "syn"], msg: "准备阶段：服务器已绑定端口并进入 LISTEN 监听状态；客户端处于 CLOSED，准备发起连接。" },
+      { active: 0, cs: ["SYN_SENT", "syn"], ss: ["SYN_RCVD", "wait"], msg: "① 第一次握手：客户端随机选初始序号 seq=100，置 SYN=1 发出并进入 SYN_SENT。服务器收到后放入半连接队列，进入 SYN_RCVD。" },
+      { active: 1, cs: ["ESTABLISHED", "est"], ss: ["SYN_RCVD", "wait"], msg: "② 第二次握手：服务器随机选 seq=300，同时置 SYN=1 和 ACK=1，确认号 ack=100+1=101。客户端收到后即可确认“双方收发都正常”，进入 ESTABLISHED！" },
+      { active: 2, cs: ["ESTABLISHED", "est"], ss: ["ESTABLISHED", "est"], msg: "③ 第三次握手：客户端回 ACK=1, seq=101, ack=300+1=301（这一步已经可以顺带携带业务数据！）。服务器收到后移入全连接队列，进入 ESTABLISHED！" },
+    ],
+  },
+  wave: {
+    msgs: [
+      { dir: "① 客户端 ──────▶ 服务器", pkt: "FIN=1, ACK=1, seq=500, ack=800" },
+      { dir: "② 客户端 ◀────── 服务器", pkt: "ACK=1, seq=800, ack=501" },
+      { dir: "③ 客户端 ◀────── 服务器", pkt: "FIN=1, ACK=1, seq=850, ack=501" },
+      { dir: "④ 客户端 ──────▶ 服务器", pkt: "ACK=1, seq=501, ack=851" },
+    ],
+    steps: [
+      { active: -1, cs: ["ESTABLISHED", "est"], ss: ["ESTABLISHED", "est"], msg: "断开前：双方处于 ESTABLISHED 全双工通信状态。现在客户端决定主动关闭连接。" },
+      { active: 0, cs: ["FIN_WAIT_1", "wait"], ss: ["CLOSE_WAIT", "wait"], msg: "① 第一次挥手：客户端发 FIN=1, seq=500（“我没话要说了”），进入 FIN_WAIT_1。服务器收到后进入 CLOSE_WAIT（注意：如果服务端代码忘调 close()，就会永远卡死在这里！）。" },
+      { active: 1, cs: ["FIN_WAIT_2", "wait"], ss: ["CLOSE_WAIT", "wait"], msg: "② 第二次挥手：服务器先回 ACK=1, ack=501 安抚客户端，同时把手里剩下的 50 字节尾款数据继续发完。客户端进入 FIN_WAIT_2 静等。" },
+      { active: 2, cs: ["TIME_WAIT (2MSL)", "syn"], ss: ["LAST_ACK", "wait"], msg: "③ 第三次挥手：服务器数据全发完（seq 涨到 850），主动发 FIN=1, seq=850 请求关闭，进入 LAST_ACK。" },
+      { active: 3, cs: ["TIME_WAIT → CLOSED", "est"], ss: ["CLOSED", "est"], msg: "④ 第四次挥手：客户端回 ACK=1, ack=851 后进入 TIME_WAIT 并等待 2MSL（防止最后一个 ACK 丢了导致对方重发 FIN，也避免旧连接延迟包串台），2MSL 后彻底 CLOSED！" },
+    ],
+  },
+};
+
+let mode = "hand", idx = 0, timer = null;
+function render() {
+  const sc = SCENES[mode];
+  const s = sc.steps[idx];
+  const cEl = document.getElementById("cState");
+  const sEl = document.getElementById("sState");
+  cEl.textContent = s.cs[0]; cEl.className = "state " + s.cs[1];
+  sEl.textContent = s.ss[0]; sEl.className = "state " + s.ss[1];
+  document.getElementById("arrows").innerHTML = sc.msgs.map((m, i) => {
+    const cls = i === s.active ? "msg-row cur" : (i < s.active ? "msg-row done" : "msg-row");
+    return `<div class="${cls}"><div class="dir">${m.dir}</div><div class="pkt">${m.pkt}</div></div>`;
+  }).join("");
+  document.getElementById("explain").textContent = s.msg;
+  document.getElementById("stepTag").textContent = `步骤 ${idx + 1} / ${sc.steps.length}`;
+  document.getElementById("prevBtn").disabled = idx === 0;
+  document.getElementById("nextBtn").disabled = idx === sc.steps.length - 1;
+  document.getElementById("mHand").classList.toggle("on", mode === "hand");
+  document.getElementById("mWave").classList.toggle("on", mode === "wave");
+  notifyHeight();
+}
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ 自动播放"; } }
+document.getElementById("mHand").onclick = () => { stopPlay(); mode = "hand"; idx = 0; render(); };
+document.getElementById("mWave").onclick = () => { stopPlay(); mode = "wave"; idx = 0; render(); };
+document.getElementById("prevBtn").onclick = () => { stopPlay(); if (idx > 0) idx--; render(); };
+document.getElementById("nextBtn").onclick = () => { stopPlay(); if (idx < SCENES[mode].steps.length - 1) idx++; render(); };
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { stopPlay(); return; }
+  if (idx === SCENES[mode].steps.length - 1) idx = 0;
+  document.getElementById("playBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => { if (idx < SCENES[mode].steps.length - 1) { idx++; render(); } else stopPlay(); }, 1800);
+};
+render();
+</script>
+</body>
+</html>

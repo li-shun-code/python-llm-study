@@ -1,4 +1,5 @@
 import { DS_PYTHON_PRESETS } from "./dsRunnerPresets";
+import { NET_PYTHON_PRESETS } from "./netRunnerPresets";
 
 export interface PythonPreset {
   title: string;
@@ -7,6 +8,7 @@ export interface PythonPreset {
 
 export const PYTHON_PRESETS: Record<string, PythonPreset> = {
   ...DS_PYTHON_PRESETS,
+  ...NET_PYTHON_PRESETS,
   "ch01-cost": {
     title: "动手试跑 01：变量、f-string 与 AI 费用估算器",
     code: `bot_name = "小智客服"

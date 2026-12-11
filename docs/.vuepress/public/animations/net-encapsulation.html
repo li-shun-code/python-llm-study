@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>步进图解：TCP/IP 五层数据封装与解封装全过程</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #fff; color: #0f172a; padding: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { padding: 6px 11px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .step-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 4px 10px; border-radius: 999px; }
+  .stage { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 12px; align-items: center; }
+  @media (max-width: 640px) { .stage { grid-template-columns: 1fr; } }
+  .stack { display: flex; flex-direction: column; gap: 6px; }
+  .stack-title { font-size: 12px; font-weight: 700; color: #475569; text-align: center; margin-bottom: 2px; }
+  .layer { border: 1.5px solid #cbd5e1; background: #fff; border-radius: 8px; padding: 7px 10px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; transition: all 0.25s; }
+  .layer.active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; font-weight: 700; transform: scale(1.03); box-shadow: 0 2px 8px rgba(37,99,235,0.14); }
+  .layer.done { border-color: #86efac; background: #f0fdf4; color: #166534; }
+  .pdu-name { font-size: 10.5px; color: #64748b; background: #f1f5f9; padding: 1px 6px; border-radius: 999px; }
+  .packet-box { background: #fff; border: 1.5px dashed #94a3b8; border-radius: 10px; padding: 14px 10px; display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 180px; justify-content: center; }
+  .pkt-label { font-size: 11.5px; font-weight: 700; color: #475569; }
+  .pkt-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; align-items: stretch; }
+  .seg { padding: 7px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 700; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; animation: pop 0.25s ease; }
+  .seg small { font-size: 9.5px; font-weight: 400; opacity: 0.9; }
+  .seg.app { background: #0f766e; }
+  .seg.tcp { background: #2563eb; }
+  .seg.ip  { background: #7c3aed; }
+  .seg.mac { background: #d97706; }
+  .seg.fcs { background: #b45309; }
+  .seg.phy { background: #0f172a; font-family: ui-monospace, monospace; letter-spacing: 1px; }
+  @keyframes pop { from { transform: scale(0.85); opacity: 0.3; } to { transform: scale(1); opacity: 1; } }
+  .explain { background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 6px; padding: 10px 12px; font-size: 12.5px; color: #1e3a8a; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="btns">
+      <button class="btn" id="prevBtn">← 上一步</button>
+      <button class="btn primary" id="nextBtn">下一步 →</button>
+      <button class="btn" id="playBtn">▶ 自动播放</button>
+      <button class="btn" id="resetBtn">↻ 重置</button>
+    </div>
+    <span class="step-tag" id="stepTag">步骤 1 / 10</span>
+  </div>
+
+  <div class="stage">
+    <div class="stack" id="leftStack"></div>
+    <div class="packet-box">
+      <div class="pkt-label" id="pktTitle">当前网络数据包结构（PDU）</div>
+      <div class="pkt-row" id="pktRow"></div>
+      <div style="font-size:11px;color:#64748b;" id="pktMeta"></div>
+    </div>
+    <div class="stack" id="rightStack"></div>
+  </div>
+
+  <div class="explain" id="explain"></div>
+</div>
+
+<script>
+function notifyHeight() {
+  const h = Math.ceil((document.querySelector(".wrap")?.getBoundingClientRect().height || 400) + 32);
+  window.parent?.postMessage({ type: "anim-resize", height: h }, "*");
+}
+new ResizeObserver(notifyHeight).observe(document.querySelector(".wrap"));
+
+const LAYERS = [
+  { id: 0, name: "应用层", pdu: "报文" },
+  { id: 1, name: "传输层", pdu: "报文段" },
+  { id: 2, name: "网络层", pdu: "IP分组" },
+  { id: 3, name: "链路层", pdu: "帧" },
+  { id: 4, name: "物理层", pdu: "比特流" },
+];
+
+const STEPS = [
+  { side: "L", layer: 0, segs: [{ cls: "app", t: "HTTP 数据", s: "GET /index" }], meta: "PDU：应用层报文（Message）", msg: "① 发送方【应用层】：浏览器生成原始 HTTP 请求文本 \"GET /index\"，准备交给下层寄出。" },
+  { side: "L", layer: 1, segs: [{ cls: "tcp", t: "TCP 头", s: "端口 51234→80" }, { cls: "app", t: "HTTP 数据", s: "GET /index" }], meta: "PDU：TCP 报文段（Segment）", msg: "② 发送方【传输层】：套上 TCP 头部（写明源端口 51234、目的端口 80、序号 seq），负责端到端可靠交付。" },
+  { side: "L", layer: 2, segs: [{ cls: "ip", t: "IP 头", s: "源IP→目的IP" }, { cls: "tcp", t: "TCP 头", s: "端口" }, { cls: "app", t: "HTTP 数据", s: "载荷" }], meta: "PDU：IP 数据报 / 分组（Packet）", msg: "③ 发送方【网络层】：再套一层 IP 头部（写明源 IP 和目的 IP），负责在互联网中跨越多个路由器找路。" },
+  { side: "L", layer: 3, segs: [{ cls: "mac", t: "帧头 MAC", s: "A→网关" }, { cls: "ip", t: "IP 头", s: "IP" }, { cls: "tcp", t: "TCP 头", s: "端口" }, { cls: "app", t: "数据", s: "HTTP" }, { cls: "fcs", t: "帧尾 FCS", s: "CRC校验" }], meta: "PDU：以太网帧（Frame，有头有尾！）", msg: "④ 发送方【数据链路层】：唯一同时加“头”和“尾”的层！贴上当前局域网的 MAC 地址，末尾附上 CRC 校验码防止比特翻车。" },
+  { side: "L", layer: 4, segs: [{ cls: "phy", t: "01001011 11010010 00110101 ...", s: "电信号 / 光脉冲 / Wi-Fi 电磁波" }], meta: "PDU：比特流（Bits）", msg: "⑤ 发送方【物理层】：把整帧变成 0 和 1 的物理信号，通过网线、光纤或无线电波发往接收方！" },
+  { side: "R", layer: 4, segs: [{ cls: "phy", t: "01001011 11010010 00110101 ...", s: "网卡接收信号还原为 0/1" }], meta: "开始解封装（一层层拆快递！）", msg: "⑥ 接收方【物理层】：服务器网卡收到光/电信号，重新采样还原成一串 0 和 1 比特流，上交数据链路层。" },
+  { side: "R", layer: 3, segs: [{ cls: "ip", t: "IP 头", s: "IP" }, { cls: "tcp", t: "TCP 头", s: "端口" }, { cls: "app", t: "HTTP 数据", s: "载荷" }], meta: "校验 FCS 通过 -> 剥离帧头与帧尾", msg: "⑦ 接收方【数据链路层】：核对目的 MAC 是自己且 CRC 校验无误后，拆掉帧头和帧尾，把里面的 IP 分组交给网络层。" },
+  { side: "R", layer: 2, segs: [{ cls: "tcp", t: "TCP 头", s: "端口 51234→80" }, { cls: "app", t: "HTTP 数据", s: "GET /index" }], meta: "核对目的 IP 匹配 -> 剥离 IP 头", msg: "⑧ 接收方【网络层】：确认目的 IP 就是本机，根据协议号(6=TCP)拆掉 IP 头，交给传输层 TCP 模块。" },
+  { side: "R", layer: 1, segs: [{ cls: "app", t: "HTTP 数据", s: "GET /index" }], meta: "按端口 80 精确分用 -> 剥离 TCP 头", msg: "⑨ 接收方【传输层】：按序号重排、回复 ACK 确认，拆掉 TCP 头，根据目的端口 80 递交给 Nginx/Web 进程。" },
+  { side: "R", layer: 0, segs: [{ cls: "app", t: "HTTP 数据", s: "GET /index ✅" }], meta: "完美还原原始应用报文！", msg: "⑩ 接收方【应用层】：Web 服务器终于收到原汁原味的 \"GET /index\"，准备返回网页内容！封装与解封装严格对称。" },
+];
+
+let idx = 0, timer = null;
+function render() {
+  const s = STEPS[idx];
+  const renderStack = (side, title) => {
+    let html = `<div class="stack-title">${title}</div>`;
+    LAYERS.forEach((l) => {
+      let cls = "layer";
+      if (s.side === side && s.layer === l.id) cls += " active";
+      else if (side === "L" && (s.side === "R" || l.id < s.layer)) cls += " done";
+      else if (side === "R" && s.side === "R" && l.id > s.layer) cls += " done";
+      html += `<div class="${cls}"><span>${l.name}</span><span class="pdu-name">${l.pdu}</span></div>`;
+    });
+    return html;
+  };
+  document.getElementById("leftStack").innerHTML = renderStack("L", "📤 发送方（自上而下封装）");
+  document.getElementById("rightStack").innerHTML = renderStack("R", "📥 接收方（自下而上解封）");
+  document.getElementById("pktRow").innerHTML = s.segs.map(g => `<div class="seg ${g.cls}"><span>${g.t}</span><small>${g.s}</small></div>`).join("");
+  document.getElementById("pktMeta").textContent = s.meta;
+  document.getElementById("explain").textContent = s.msg;
+  document.getElementById("stepTag").textContent = `步骤 ${idx + 1} / ${STEPS.length}`;
+  document.getElementById("prevBtn").disabled = idx === 0;
+  document.getElementById("nextBtn").disabled = idx === STEPS.length - 1;
+  notifyHeight();
+}
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ 自动播放"; } }
+document.getElementById("prevBtn").onclick = () => { stopPlay(); if (idx > 0) idx--; render(); };
+document.getElementById("nextBtn").onclick = () => { stopPlay(); if (idx < STEPS.length - 1) idx++; render(); };
+document.getElementById("resetBtn").onclick = () => { stopPlay(); idx = 0; render(); };
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { stopPlay(); return; }
+  if (idx === STEPS.length - 1) idx = 0;
+  document.getElementById("playBtn").textContent = "⏸ 暂停";
+  timer = setInterval(() => { if (idx < STEPS.length - 1) { idx++; render(); } else stopPlay(); }, 1500);
+};
+render();
+</script>
+</body>
+</html>

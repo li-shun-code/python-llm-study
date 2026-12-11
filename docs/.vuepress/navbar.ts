@@ -64,7 +64,7 @@ export default navbar([
         link: "/data-structures/00-overview",
       },
       {
-        text: "🌐 计算机网络实战课（全 9 讲）",
+        text: "🌐 图解计算机网络（全 13 讲 · 动画 + Python）",
         link: "/computer-networks/00-overview",
       },
     ],

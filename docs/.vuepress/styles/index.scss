@@ -38,6 +38,21 @@ body {
   -webkit-backdrop-filter: none !important;
 }
 
+// 彻底禁用 vuepress-theme-hope 的 is-focusing 专注虚化（防止滚动/悬停时导航栏、侧边栏和目录变淡模糊）
+.is-focusing {
+  [vp-navbar] > *,
+  [vp-sidebar],
+  [vp-toc],
+  [vp-footer],
+  [vp-comment],
+  .vp-breadcrumb,
+  .vp-page-meta,
+  .vp-page-nav {
+    opacity: 1 !important;
+    filter: none !important;
+  }
+}
+
 .vp-navbar {
 
   .vp-site-name {

@@ -124,35 +124,52 @@ export default sidebar({
   ],
   "/agent-lab/": [
     {
-      "text": "核心内核与基础模式",
+      "text": "总览与交互工作台",
       "collapsible": false,
       "children": [
-        "01-agent-while-loop.md",
-        "02-designing-tools.md",
-        "03-context-engineering.md",
-        "04-memory-agent.md",
-        "05-memory-conversational.md"
+        "README.md",
+        "studio.md"
       ]
     },
     {
-      "text": "框架、协议与多智能体",
+      "text": "一 · 核心循环、工具与安全护栏（s01~s04）",
       "collapsible": false,
       "children": [
-        "06-langgraph-tutorial.md",
-        "07-mcp-tutorial.md",
-        "08-multi-agent-collab.md",
-        "09-human-in-the-loop.md"
+        "s01-agent-loop.md",
+        "s02-tool-use.md",
+        "s03-permission.md",
+        "s04-hooks.md"
       ]
     },
     {
-      "text": "行业场景实战案例",
+      "text": "二 · 规划、子代理、上下文与记忆（s05~s09）",
       "collapsible": false,
       "children": [
-        "10-customer-support.md",
-        "11-document-intake.md",
-        "12-database-discovery.md",
-        "13-e2e-testing-agent.md",
-        "14-clause-ai-contract.md"
+        "s05-todo-write.md",
+        "s06-subagent.md",
+        "s07-skill-loading.md",
+        "s08-context-compact.md",
+        "s09-memory.md"
+      ]
+    },
+    {
+      "text": "三 · 任务系统、后台调度与多智能体（s10~s14）",
+      "collapsible": false,
+      "children": [
+        "s10-task-system.md",
+        "s11-background-tasks.md",
+        "s12-cron-scheduler.md",
+        "s13-agent-teams.md",
+        "s14-mcp-plugin.md"
+      ]
+    },
+    {
+      "text": "四 · Harness 合体与工作流运行时（s15~s17）",
+      "collapsible": false,
+      "children": [
+        "s15-integrated-harness.md",
+        "s16-workflow-runtime.md",
+        "s17-goal-loop.md"
       ]
     }
   ],

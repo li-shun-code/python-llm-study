@@ -8,9 +8,10 @@ export default hopeTheme({
     name: "Python LLM Study",
   },
 
-  // 严格简洁纯白模式 + 极简排版
+  // 严格简洁纯白模式 + 极简排版（显式关闭 focus 专注虚化模式）
   darkmode: "disable",
   pure: true,
+  focus: false,
 
   repo: "your-username/python-llm-study",
   docsDir: "docs",

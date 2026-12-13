@@ -58,7 +58,16 @@ export default navbar([
   },
   {
     text: "Agent 实验室",
-    link: "/agent-lab/01-agent-while-loop",
+    children: [
+      {
+        text: "🧪 从 0 到 1 构建 Agent Harness（17 讲）",
+        link: "/agent-lab/",
+      },
+      {
+        text: "🚀 沉浸式交互工作台（ToyAgentStudio）",
+        link: "/agent-lab/studio",
+      },
+    ],
   },
   {
     text: "计算机基础",

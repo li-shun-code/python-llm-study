@@ -38,8 +38,21 @@
         </div>
     </aside>
 
-    <!-- ==================== 中间：对话测试区 ==================== -->
-    <main class="main">
+    <!-- ==================== 中间：文章解读 ==================== -->
+    <aside class="article-panel" id="articlePanel">
+        <div class="article-head">
+            <div class="article-head-left">
+                <span class="article-tag">📖 原理文章</span>
+                <span class="src-links" id="srcLinks"><!-- 五语言源码链接由 app.js 按场景渲染 --></span>
+            </div>
+            <button class="btn ghost only-mobile" id="closeArticle">收起</button>
+        </div>
+        <article class="article-body" id="articleBody"><!-- 文章由 app.js 渲染 --></article>
+    </aside>
+
+    <!-- ==================== 右侧：对话测试区 ==================== -->
+    <main class="main" id="mainPanel">
+        <div class="panel-resizer" id="panelResizer" title="拖动调整宽度，双击复位"><span class="grip"></span></div>
         <header class="main-header">
             <button class="btn icon-btn only-mobile" id="toggleSidebar" title="场景目录">☰</button>
             <div class="scenario-title">
@@ -66,19 +79,6 @@
             </div>
         </footer>
     </main>
-
-    <!-- ==================== 右侧：文章解读 ==================== -->
-    <aside class="article-panel" id="articlePanel">
-        <div class="panel-resizer" id="panelResizer" title="拖动调整宽度，双击复位"><span class="grip"></span></div>
-        <div class="article-head">
-            <div class="article-head-left">
-                <span class="article-tag">📖 原理文章</span>
-                <span class="src-links" id="srcLinks"><!-- 五语言源码链接由 app.js 按场景渲染 --></span>
-            </div>
-            <button class="btn ghost only-mobile" id="closeArticle">收起</button>
-        </div>
-        <article class="article-body" id="articleBody"><!-- 文章由 app.js 渲染 --></article>
-    </aside>
 
 </div>
 

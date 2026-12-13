@@ -31,8 +31,8 @@
 
   // ============================================================ 右侧面板拖拽调宽
 
-  const ARTICLE_W_KEY = "toyagent-article-w";
-  const ARTICLE_W_MIN = 320, ARTICLE_W_MAX = 760, ARTICLE_W_DEFAULT = 420;
+  const ARTICLE_W_KEY = "toyagent-right-w";
+  const ARTICLE_W_MIN = 360, ARTICLE_W_MAX = 820, ARTICLE_W_DEFAULT = 480;
 
   function setArticleW(w, save) {
     w = Math.max(ARTICLE_W_MIN, Math.min(ARTICLE_W_MAX, Math.round(w)));
@@ -52,7 +52,7 @@
 
   function initResizer() {
     const resizer = $("#panelResizer");
-    const panel = $("#articlePanel");
+    const panel = $("#mainPanel");
     if (!resizer || !panel) return;
 
     let dragging = false, startX = 0, startW = 0;
@@ -83,7 +83,7 @@
     // 双击复位
     resizer.addEventListener("dblclick", () => {
       setArticleW(ARTICLE_W_DEFAULT, true);
-      toast("文章面板宽度已复位", "ok");
+      toast("右侧对话面板宽度已复位", "ok");
     });
   }
 

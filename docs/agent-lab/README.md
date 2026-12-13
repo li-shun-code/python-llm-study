@@ -4,7 +4,7 @@ title: ToyAgent 场景实验室与 AI Agent 通识教程总览
 
 # ToyAgent 26 关场景实验室 & AI Agent 通识教程
 
-本专区基于开源项目 [fuzhengwei/ToyAgent](https://github.com/fuzhengwei/ToyAgent)（Apache-2.0）与 [fuzhengwei/ai-agent-guide](https://github.com/fuzhengwei/ai-agent-guide)（Apache-2.0 / MIT）完整集成，并改造为 **100% 纯静态浏览器端引擎**，无需部署后端即可在 GitHub Pages 直接交互运行。
+本专区集成 **26 关 ToyAgent 场景实验室** 与 **29 章 AI Agent 可视化通识教程**，全部运行在纯静态浏览器端引擎中，无需部署后端即可在 GitHub Pages 直接交互体验。
 
 ::: tip 立即开始
 - **[打开 ToyAgent 26 关场景实验室 →](/agent-lab/studio.html)**（3D 学习地图 + 7 套主题 + 27 篇原理文章 + Java/Python/TS/Go/JS 五语言代码切换 + Mermaid 执行流程图 + 本地 Mock / 真模型直连）

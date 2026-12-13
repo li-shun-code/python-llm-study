@@ -150,7 +150,7 @@ public interface ChatModel {
 <p>调用模型前，先塞入一条 <code>system</code> 消息。仅此而已，但输出质量天差地别。</p>
 <pre><code data-lang="java">private static final String SYSTEM_PROMPT = """
         # 角色
-        你是小傅哥的技术助理，专注讲清楚 AI Agent 的原理与工程实践。
+        你是AI 技术助理，专注讲清楚 AI Agent 的原理与工程实践。
 
         # 背景
         读者是正在学习智能体开发的 Java 工程师。
@@ -171,7 +171,7 @@ public String chat(String input) {
 <h2>三层结构：角色 / 背景 / 任务</h2>
 <table>
   <tr><th>层</th><th>回答的问题</th><th>示例</th></tr>
-  <tr><td>角色</td><td>你是谁</td><td>小傅哥的技术助理</td></tr>
+  <tr><td>角色</td><td>你是谁</td><td>AI 技术助理</td></tr>
   <tr><td>背景</td><td>在什么语境下工作</td><td>读者是 Java 工程师、AI 新手</td></tr>
   <tr><td>任务与约束</td><td>怎么干、什么不能干</td><td>先结论后展开、可拒答</td></tr>
 </table>
@@ -306,7 +306,7 @@ String answer = model.chat(messages);   // 基于事实作答</code></pre>
     chapters: ["ch04b 上下文工程", "ch06 Agent 的记忆系统"],
     html: `
 <h2>记忆的真相</h2>
-<p>先破除一个误解：模型没有数据库、没有存储。<strong>短期记忆 = 把历史消息一并发给模型</strong>。之前说过「我叫小傅哥」它能记住，只是因为那轮对话还在这次的上下文里。</p>
+<p>先破除一个误解：模型没有数据库、没有存储。<strong>短期记忆 = 把历史消息一并发给模型</strong>。之前说过「我叫小明」它能记住，只是因为那轮对话还在这次的上下文里。</p>
 <pre><code data-lang="java">public String chat(String input) {
     history.add(Message.user(input));
 
@@ -349,7 +349,7 @@ String answer = model.chat(messages);   // 基于事实作答</code></pre>
 </div>
 <div class="callout tip">
   <div class="co-title">🚀 动手观察</div>
-  先发「我叫小傅哥」，再发「我叫什么名字？」—— 模型答对完全依赖右侧时间线里的「记忆窗口」计数。点【重置】后再问一次，它就真的忘了。
+  先发「我叫小明」，再发「我叫什么名字？」—— 模型答对完全依赖右侧时间线里的「记忆窗口」计数。点【重置】后再问一次，它就真的忘了。
 </div>
 `
   },
@@ -1236,8 +1236,8 @@ if (cmd.contains(".."))              // 第 4 层：规范化后复查，../ 逃
 <p>之前所有场景的记忆都是内存里的 <code>List&lt;Message&gt;</code> —— 服务一重启就没了。dsh-java 换了个思路（也是 Event Sourcing / Kafka / Git 的共同思想）：<strong>不存「当前状态」，只存「发生过什么」</strong>。</p>
 <pre><code data-lang="jsonl">// events/step22-events.jsonl —— append-only，永不改写
 {"seq":1,"ts":1728380000000,"type":"SESSION_STARTED","payload":{"scenario":"step22"}}
-{"seq":2,"type":"USER_MESSAGE_APPENDED","payload":{"content":"我叫小傅哥"}}
-{"seq":3,"type":"AGENT_REPLY_APPENDED","payload":{"content":"你好，小傅哥！…"}}
+{"seq":2,"type":"USER_MESSAGE_APPENDED","payload":{"content":"我叫小明"}}
+{"seq":3,"type":"AGENT_REPLY_APPENDED","payload":{"content":"你好，小明！…"}}
 {"seq":4,"type":"TURN_COMPLETED","payload":{"events":3}}
 {"seq":5,"type":"USER_MESSAGE_APPENDED","payload":{"content":"我叫什么名字？"}}
 …</code></pre>

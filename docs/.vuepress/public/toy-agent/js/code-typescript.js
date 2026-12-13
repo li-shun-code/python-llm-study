@@ -66,7 +66,7 @@ null
   step02: [
 `// 三层结构系统提示词：角色 → 背景 → 任务与约束
 private static readonly SYSTEM_PROMPT = '# 角色\n'
-  + '你是小傅哥的技术助理，专注讲清楚 AI Agent 的原理与工程实践。\n\n'
+  + '你是AI 技术助理，专注讲清楚 AI Agent 的原理与工程实践。\n\n'
   + '# 背景\n'
   + '读者是正在学习智能体开发的 Java 工程师，熟悉后端但对 AI 是新手。\n\n'
   + '# 任务与约束\n'

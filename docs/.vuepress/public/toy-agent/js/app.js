@@ -8,17 +8,14 @@
 
   // ============================================================ 主题（尽早应用避免闪屏）
 
-  const THEMES = ["paper", "mist", "ink", "dusk", "snow", "latte", "sakura"];
-  const THEME_NAMES = {
-    paper: "纸面 · 赭石", mist: "青瓷 · 苔绿", ink: "玄墨 · 极简", dusk: "暮蓝 · 靛青",
-    snow: "纯白 · 极简", latte: "咖啡 · 奶棕", sakura: "樱粉 · 柔和"
-  };
+  const THEMES = ["light", "dark"];
+  const THEME_NAMES = { light: "白色主题", dark: "黑色主题" };
 
   /** 主题切换后需要重绘的东西（如 mermaid 图），由后续模块注册 */
   let themeRerender = null;
 
   function applyTheme(t) {
-    if (!THEMES.includes(t)) t = "paper";
+    if (!THEMES.includes(t)) t = "light";
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem("toyagent-theme", t); } catch (e) { /* 隐私模式忽略 */ }
     document.querySelectorAll(".theme-dot").forEach((d) => {
@@ -30,7 +27,7 @@
 
   applyTheme((function () {
     try { return localStorage.getItem("toyagent-theme"); } catch (e) { return null; }
-  })() || "paper");
+  })() || "light");
 
   // ============================================================ 右侧面板拖拽调宽
 
@@ -386,27 +383,9 @@
   ];
 
   /** 渲染右侧文章面板头部的五语言源码链接组：home 指向各仓库根目录，场景指向对应章节。 */
-  function renderSrcLinks(id, meta) {
+  function renderSrcLinks() {
     const wrap = $("#srcLinks");
-    const links = LANG_REPOS.map((r) => {
-      let href;
-      if (id === "home") {
-        href = r.repo;
-      } else {
-        const names = STEP_LANG_NAMES[id] || ["", ""];
-        href = r.repo + r.path
-          .replace("{id0}", id.slice(-2))
-          .replace("{id}", id)
-          .replace("{snake}", names[0])
-          .replace("{Pascal}", names[1]);
-      }
-      const title = id === "home"
-        ? r.label + " 版仓库主页"
-        : "在 " + r.label + " 版仓库查看 " + meta.num + " 源码";
-      return '<a class="src-link src-lang" href="' + href + '" target="_blank" rel="noopener" title="' + title + '">'
-        + '<span class="src-emoji">' + r.emoji + '</span> ' + r.label + '</a>';
-    }).join("");
-    wrap.innerHTML = links;
+    if (wrap) wrap.innerHTML = "";
   }
 
   // ============================================================ 场景切换
@@ -456,7 +435,7 @@
     articleBody.innerHTML =
       "<h1>" + article.title + "</h1>" +
       '<p class="lede">' + article.lede + "</p>" +
-      renderVideoEmbed(id) + chips + article.html;
+      chips + article.html;
     articleBody.dataset.step = id;
     renderCodeBlocks(articleBody);
     articleBody.scrollTop = 0;

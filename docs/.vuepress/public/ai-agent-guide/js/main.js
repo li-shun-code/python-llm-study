@@ -668,26 +668,12 @@ const App = {
             <button class="hero-btn primary" onclick="App.loadChapter('ch00')">
               📖 开始学习
             </button>
-            <a class="hero-btn practice" href="/toy-agent/" target="_blank" rel="noopener" title="ToyAgent：用 26 个接口类讲清楚智能体，边玩边学">
+            <a class="hero-btn practice" href="../agent-lab/studio.html" target="_top" title="ToyAgent：用 26 个接口类讲清楚智能体，边玩边学">
               🎮 实践案例
             </a>
             <button class="hero-btn secondary" onclick="App.startRandomExam()">
               📝 先考个试
             </button>
-          </div>
-
-          <!-- 小程序扫码入口 -->
-          <div class="hero-miniprogram">
-            <img class="miniprogram-qr" src="assets/wx.png?v=20260927" alt="AI Agent Guide 微信小程序码，扫码进入手机端学习" loading="lazy">
-            <div class="miniprogram-info">
-              <div class="miniprogram-title">📱 微信小程序 · 随身学</div>
-              <div class="miniprogram-desc">手机扫码进入小程序端学习</div>
-              <div class="miniprogram-features">
-                <span>🔊 语音朗读</span>
-                <span>🎙️ 语音背题</span>
-                <span>⏱️ 碎片时间刷面试题</span>
-              </div>
-            </div>
           </div>
 
           <div class="hero-stats">
@@ -709,153 +695,12 @@ const App = {
             </div>
           </div>
 
-          <!-- 作者信息 -->
-          <div class="hero-author-simple">
-            <span class="hero-author-name">小傅哥</span>
-            <span class="hero-author-role">全栈架构师 · 开源爱好者</span>
-          </div>
-
           <div class="hero-chapter-map">
             <div class="hero-map-title">📚 章节导航 · 点击开始</div>
             <div class="hero-map-scroll">
               ${chaptersMap}
             </div>
           </div>
-
-          <!-- 实战项目区域 -->
-          <div class="hero-projects">
-            <div class="hero-map-title">🏗️ 实战项目 · 点击进入</div>
-
-            <div class="project-divider">
-              <span class="divider-line"></span>
-              <span class="divider-text">学习路线</span>
-              <span class="divider-line"></span>
-            </div>
-
-            <div class="project-group">
-              <a class="project-card project-card-highlight" href="https://bugstack.cn/md/zsxq/material/student-learn-ai.html" target="_blank">
-                <span class="project-icon">🎓</span>
-                <div class="project-info">
-                  <span class="project-name">AI Agent 应用开发工程师学习计划</span>
-                  <span class="project-desc">系统化学习路线，从基础到实战的完整成长路径</span>
-                </div>
-                <span class="project-arrow">↗</span>
-              </a>
-            </div>
-
-            <div class="project-divider">
-              <span class="divider-line"></span>
-              <span class="divider-text">实战项目</span>
-              <span class="divider-line"></span>
-            </div>
-
-            <div class="project-group">
-              <a class="project-card" href="https://bugstack.cn/md/project/waliapi/waliapi.html" target="_blank">
-                <span class="project-icon">🛡️</span>
-                <div class="project-info">
-                  <span class="project-name">WaLiAPI - AI LLM LocalGateway 本地网关系统</span>
-                  <span class="project-desc">渠道分发、日志留存、日志审计、知识库</span>
-                </div>
-                <span class="project-arrow">↗</span>
-              </a>
-              <a class="project-card" href="https://bugstack.cn/md/project/walissh/walissh.html" target="_blank">
-                <span class="project-icon">🖥️</span>
-                <div class="project-info">
-                  <span class="project-name">WaLiSSH - AI Shell 智能终端</span>
-                  <span class="project-desc">AI 驱动的 Shell 智能终端，对话式操作云服务器</span>
-                </div>
-                <span class="project-arrow">↗</span>
-              </a>
-              <a class="project-card" href="https://bugstack.cn/md/project/walicode/walicode.html" target="_blank">
-                <span class="project-icon">🤖</span>
-                <div class="project-info">
-                  <span class="project-name">WaLiCode - AI Coding 辅助编码</span>
-                  <span class="project-desc">AI 辅助编程助手，智能代码生成与审查</span>
-                </div>
-                <span class="project-arrow">↗</span>
-              </a>
-              <a class="project-card" href="https://bugstack.cn/md/project/ai-mcp-gateway/ai-mcp-gateway.html" target="_blank">
-                <span class="project-icon">🌐</span>
-                <div class="project-info">
-                  <span class="project-name">AI MCP Gateway 网关服务系统</span>
-                  <span class="project-desc">MCP 协议网关，统一管理 AI 工具调用</span>
-                </div>
-                <span class="project-arrow">↗</span>
-              </a>
-              <a class="project-card" href="https://bugstack.cn/md/project/ai-agent-scaffold/ai-agent-scaffold.html" target="_blank">
-                <span class="project-icon">🧩</span>
-                <div class="project-info">
-                  <span class="project-name">AI Agent 脚手架 + 场景应用</span>
-                  <span class="project-desc">Spring AI + LangChain4j + Google ADK，智能体架构方案</span>
-                </div>
-                <span class="project-arrow">↗</span>
-              </a>
-              <a class="project-card" href="https://bugstack.cn/md/project/ai-knowledge/ai-knowledge.html" target="_blank">
-                <span class="project-icon">🔗</span>
-                <div class="project-info">
-                  <span class="project-name">AI Agent 拖拉拽 + 动态配置</span>
-                  <span class="project-desc">RAG、MCP、Prompt 动态编排与配置</span>
-                </div>
-                <span class="project-arrow">↗</span>
-              </a>
-              <a class="project-card" href="https://bugstack.cn/md/zsxq/project/openai-code-review.html" target="_blank">
-                <span class="project-icon">🔍</span>
-                <div class="project-info">
-                  <span class="project-name">OpenAI 代码自动评审组件</span>
-                  <span class="project-desc">AI 驱动的代码评审，自动发现代码问题</span>
-                </div>
-                <span class="project-arrow">↗</span>
-              </a>
-              <a class="project-card" href="https://bugstack.cn/md/zsxq/project/chatbot-api.html" target="_blank">
-                <span class="project-icon">🔑</span>
-                <div class="project-info">
-                  <span class="project-name">OpenAI 大模型微服务应用体系构建</span>
-                  <span class="project-desc">API-SDK、鉴权、公众号、微信支付</span>
-                </div>
-                <span class="project-arrow">↗</span>
-              </a>
-              <a class="project-card" href="https://bugstack.cn/md/zsxq/project/chatbot-api.html" target="_blank">
-                <span class="project-icon">💬</span>
-                <div class="project-info">
-                  <span class="project-name">AI 智能问答助手</span>
-                  <span class="project-desc">小型项目，对接知识星球</span>
-                </div>
-                <span class="project-arrow">↗</span>
-              </a>
-            </div>
-
-            <div class="project-divider">
-              <span class="divider-line"></span>
-              <span class="divider-text">AI 新范式</span>
-              <span class="divider-line"></span>
-            </div>
-
-            <div class="project-group">
-              <a class="project-card project-card-highlight" href="https://bugstack.cn/md/project/ai-new-paradigm/ai-new-paradigm.html" target="_blank">
-                <span class="project-icon">🚀</span>
-                <div class="project-info">
-                  <span class="project-name">AI 新范式（0编码）</span>
-                  <span class="project-desc">Vibe Coding 方式开发 + 运维（部署、压测、调优）</span>
-                </div>
-                <span class="project-arrow">↗</span>
-              </a>
-            </div>
-          </div>
-          
-          <!-- 备案信息 -->
-          <div class="hero-footer">
-            <div class="hero-beian">
-              <a href="http://beian.miit.gov.cn" target="_blank" class="beian-link">津ICP备2025037015号-1</a>
-              <a href="http://www.beian.gov.cn/portal/registerSystemInfo?recordcode=11010102000001" target="_blank" class="beian-gov-link">
-                <img src="https://bugstack.cn/assets/images/beian.png" alt="公安备案" class="beian-gov-icon">
-                京公网安备11010102000001号
-              </a>
-            </div>
-            <div class="hero-copyright">
-              <span>MIT 协议 © 2023-2026 小傅哥，All rights reserved.</span>
-            </div>
-          </div>
-        </div>
       </div>
     `;
 
@@ -2543,7 +2388,7 @@ const App = {
     // 预加载二维码图片
     let qrImg = null;
     try {
-      qrImg = await this._loadImage('https://ai-agent-guide.xiaofuge.cn/assets/QR-code.png');
+      qrImg = await this._loadImage('assets/site-logo.png');
     } catch (e) {
       console.warn('二维码图片加载失败，海报将不含二维码', e);
     }
@@ -2763,11 +2608,11 @@ const App = {
     ctx.fillText('ai-agent-guide', textX, qrY + 44);
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
     ctx.font = '14px sans-serif';
-    ctx.fillText('.xiaofuge.cn', textX, qrY + 64);
+    ctx.fillText('29章渐进式可视化教程', textX, qrY + 64);
 
     ctx.fillStyle = 'rgba(255,255,255,0.35)';
     ctx.font = '12px sans-serif';
-    ctx.fillText('AI Agent Guide · 小傅哥出品', textX, qrY + 88);
+    ctx.fillText('AI Agent Guide', textX, qrY + 88);
 
     // 底部 slogan
     ctx.textAlign = 'center';
@@ -2813,7 +2658,7 @@ const App = {
     });
     ctx.fillStyle = '#666';
     ctx.font = '14px sans-serif';
-    ctx.fillText('ai-agent-guide.xiaofuge.cn', W/2, H - 100);
+    ctx.fillText('AI Agent 通识教程', W/2, H - 100);
     return canvas.toDataURL('image/png');
   },
 

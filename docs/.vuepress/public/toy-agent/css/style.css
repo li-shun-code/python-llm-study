@@ -5,36 +5,36 @@
    ============================================================ */
 
 :root {
-    --bg: #f6f4ef;
-    --panel: #fffefb;
-    --sidebar: #efece4;
-    --ink: #1f1b16;
-    --ink-2: #3d372f;
-    --muted: #837a6d;
-    --line: #e0dbcf;
-    --line-soft: #e9e5da;
-    --accent: #9a4a1e;          /* 赭石 */
-    --accent-hover: #7f3c17;
-    --accent-soft: #f6ede3;
-    --accent-border: #ddc4ab;
-    --code-bg: #2a251f;
-    --code-ink: #ece7dc;
-    --green: #3d6b4f;
-    --green-soft: #edf3ec;
-    --green-border: #cfe0cf;
-    --amber: #8a6116;
-    --amber-soft: #f7f0de;
-    --amber-border: #e6d6ab;
-    --red: #a03028;
-    --red-soft: #f8ece8;
-    --teal: #2f6b66;
-    --teal-soft: #e9f1ee;
-    --teal-border: #c8ddd6;
+    --bg: #ffffff;
+    --panel: #ffffff;
+    --sidebar: #f6f7f9;
+    --ink: #111827;
+    --ink-2: #374151;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --line-soft: #f1f3f5;
+    --accent: #18181b;
+    --accent-hover: #000000;
+    --accent-soft: #f3f4f6;
+    --accent-border: #d1d5db;
+    --code-bg: #18181b;
+    --code-ink: #e5e7eb;
+    --green: #15803d;
+    --green-soft: #f0fdf4;
+    --green-border: #bbf7d0;
+    --amber: #b45309;
+    --amber-soft: #fffbeb;
+    --amber-border: #fde68a;
+    --red: #b91c1c;
+    --red-soft: #fef2f2;
+    --teal: #0f766e;
+    --teal-soft: #f0fdfa;
+    --teal-border: #99f6e4;
     --radius: 10px;
     --radius-sm: 7px;
     --article-w: 420px;
-    --shadow: 0 1px 2px rgba(50, 42, 30, .05);
-    --shadow-lg: 0 14px 44px rgba(50, 42, 30, .18);
+    --shadow: 0 1px 2px rgba(15, 23, 42, .05);
+    --shadow-lg: 0 14px 44px rgba(15, 23, 42, .16);
     --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --serif: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
     --mono: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -1511,109 +1511,52 @@ body {
     to { opacity: 1; transform: translate(-50%, 0); }
 }
 
-/* ==================== 主题 ==================== */
+/* ==================== 主题（仅白色 / 黑色） ==================== */
 
-html[data-theme="mist"] {
-    --bg: #f2f5f1;
-    --panel: #fcfdfb;
-    --sidebar: #e6ece5;
-    --ink: #1c2620;
-    --ink-2: #37423b;
-    --muted: #7c8680;
-    --line: #d7dfd6;
-    --line-soft: #e3e9e1;
-    --accent: #2e6e5c;
-    --accent-hover: #24574a;
-    --accent-soft: #e2efe8;
-    --accent-border: #b9d4c6;
-    --code-bg: #21302a;
-    --code-ink: #dde8e0;
+html[data-theme="dark"] {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --sidebar: #0a0d12;
+    --ink: #f3f4f6;
+    --ink-2: #d1d5db;
+    --muted: #9ca3af;
+    --line: #262c36;
+    --line-soft: #1f252e;
+    --accent: #e5e7eb;
+    --accent-hover: #ffffff;
+    --accent-soft: #1f2937;
+    --accent-border: #374151;
+    --code-bg: #090c10;
+    --code-ink: #e5e7eb;
+    --green: #4ade80;
+    --green-soft: rgba(34, 197, 94, .14);
+    --green-border: rgba(34, 197, 94, .32);
+    --amber: #fbbf24;
+    --amber-soft: rgba(245, 158, 11, .14);
+    --amber-border: rgba(245, 158, 11, .32);
+    --red: #f87171;
+    --red-soft: rgba(239, 68, 68, .14);
+    --teal: #2dd4bf;
+    --teal-soft: rgba(20, 184, 166, .14);
+    --teal-border: rgba(20, 184, 166, .32);
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+    --shadow-lg: 0 14px 44px rgba(0, 0, 0, .65);
 }
 
-html[data-theme="ink"] {
-    --bg: #f4f4f2;
-    --panel: #fdfdfc;
-    --sidebar: #eaeae7;
-    --ink: #191919;
-    --ink-2: #353532;
-    --muted: #7f7f7b;
-    --line: #dcdcda;
-    --line-soft: #e8e8e5;
-    --accent: #262626;
-    --accent-hover: #0e0e0e;
-    --accent-soft: #efefec;
-    --accent-border: #c8c8c3;
-    --code-bg: #1e1e1e;
-    --code-ink: #e4e4df;
-}
-
-html[data-theme="dusk"] {
-    --bg: #f1f3f7;
-    --panel: #fcfdff;
-    --sidebar: #e4e9f1;
-    --ink: #1b2331;
-    --ink-2: #364053;
-    --muted: #75808f;
-    --line: #d6dce6;
-    --line-soft: #e2e7ef;
-    --accent: #33528a;
-    --accent-hover: #284170;
-    --accent-soft: #e6ecf7;
-    --accent-border: #bfcee3;
-    --code-bg: #222b3b;
-    --code-ink: #dfe5ef;
-}
-
-html[data-theme="snow"] {
-    --bg: #ffffff;
-    --panel: #ffffff;
-    --sidebar: #f6f6f8;
-    --ink: #16181d;
-    --ink-2: #35383e;
-    --muted: #83868d;
-    --line: #e7e8ec;
-    --line-soft: #f1f1f4;
-    --accent: #1c1e24;
-    --accent-hover: #000000;
-    --accent-soft: #f2f3f6;
-    --accent-border: #d6d9e0;
-    --code-bg: #1b1d23;
-    --code-ink: #e8e9ed;
-}
-
-html[data-theme="latte"] {
-    --bg: #f5efe6;
-    --panel: #fffcf7;
-    --sidebar: #ece2d2;
-    --ink: #2b211a;
-    --ink-2: #4a3b2e;
-    --muted: #8a7a67;
-    --line: #e0d3c0;
-    --line-soft: #eae0d0;
-    --accent: #8c5a2e;
-    --accent-hover: #724826;
-    --accent-soft: #f3e7d6;
-    --accent-border: #d9c1a0;
-    --code-bg: #2b2119;
-    --code-ink: #efe5d6;
-}
-
-html[data-theme="sakura"] {
-    --bg: #faf3f5;
-    --panel: #fffdfe;
-    --sidebar: #f4e5e9;
-    --ink: #2a1f24;
-    --ink-2: #4d3a42;
-    --muted: #907680;
-    --line: #ecd8de;
-    --line-soft: #f3e5ea;
-    --accent: #b04a68;
-    --accent-hover: #933956;
-    --accent-soft: #f9e7ed;
-    --accent-border: #e4bac9;
-    --code-bg: #2e2128;
-    --code-ink: #f0e3ea;
-}
+html[data-theme="dark"] .nav-item:hover { background: rgba(255, 255, 255, .06); }
+html[data-theme="dark"] .nav-item.active { background: #f3f4f6; color: #0d1117; }
+html[data-theme="dark"] .nav-item.active .nav-num { background: #0d1117; color: #f3f4f6; }
+html[data-theme="dark"] .nav-num { border-color: #374151; }
+html[data-theme="dark"] .btn.primary { background: #f3f4f6; color: #0d1117; }
+html[data-theme="dark"] .btn.primary:hover { background: #ffffff; }
+html[data-theme="dark"] .msg.user .bubble { background: #2563eb; color: #ffffff; }
+html[data-theme="dark"] .field input:focus { background: #0d1117; border-color: #6b7280; }
+html[data-theme="dark"] .modal-tip { color: #d1d5db; }
+html[data-theme="dark"] .callout.tip { color: #bbf7d0; }
+html[data-theme="dark"] .callout.warn { color: #fde68a; }
+html[data-theme="dark"] .callout.core { color: #e5e7eb; }
+html[data-theme="dark"] .map-btn.active { background: #f3f4f6; border-color: #f3f4f6; color: #0d1117; }
+html[data-theme="dark"] .toast { background: #f3f4f6; color: #0d1117; }
 
 /* 主题选择器（侧栏底部色点） */
 

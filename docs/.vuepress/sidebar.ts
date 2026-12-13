@@ -275,4 +275,41 @@ export default sidebar({
       ],
     },
   ],
+
+  // 分区 10：Java 大模型应用开发面试专题（导读 + 8 讲）
+  "/java-llm-interview/": [
+    {
+      text: "面试导读与通关地图",
+      collapsible: false,
+      children: [
+        "00-overview.md",
+      ],
+    },
+    {
+      text: "一 · Java 底座与 AI 框架（01~03）",
+      collapsible: false,
+      children: [
+        "01-java-core-and-concurrency.md",
+        "02-spring-boot-middleware-for-ai.md",
+        "03-java-ai-frameworks.md",
+      ],
+    },
+    {
+      text: "二 · RAG、Agent 与生产治理（04~06）",
+      collapsible: false,
+      children: [
+        "04-rag-architecture-in-java.md",
+        "05-agent-mcp-and-workflow.md",
+        "06-production-stability-cost-security.md",
+      ],
+    },
+    {
+      text: "三 · 系统设计与面试冲刺（07~08）",
+      collapsible: false,
+      children: [
+        "07-system-design-scenarios.md",
+        "08-resume-projects-and-mock-qa.md",
+      ],
+    },
+  ],
 });

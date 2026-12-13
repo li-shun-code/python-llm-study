@@ -344,45 +344,6 @@
     });
   }
 
-  // ============================================================ 五语言源码链接
-
-  /**
-   * 26 个场景在五个语言仓库中的路径线索。
-   * 每项：[Python 模块中缀, TS/JS 类名前缀]。
-   * Java = agent/{stepId}/，Go = agent/{stepId}/，路径由 stepId 直接推出，无需登记。
-   */
-  const STEP_LANG_NAMES = {
-    step01: ["chat", "Chat"],             step02: ["prompt", "Prompt"],
-    step03: ["react", "ReAct"],           step04: ["tool_call", "ToolCall"],
-    step05: ["memory", "Memory"],         step06: ["router", "Router"],
-    step07: ["rag", "Rag"],               step08: ["wiki", "Wiki"],
-    step09: ["mcp", "Mcp"],               "step09-real": ["mcp", "Mcp"],
-    step10: ["skill", "Skill"],
-    step11: ["registry", "Registry"],     step12: ["multi", "Multi"],
-    step13: ["subagent", "Subagent"],     step14: ["a2a", "A2A"],
-    step15: ["loop", "Loop"],             step16: ["workflow", "Workflow"],
-    step17: ["runtime", "Runtime"],       step18: ["full", "Full"],
-    step19: ["ask", "Ask"],               step20: ["approval", "Approval"],
-    step21: ["sandbox", "Sandbox"],       step22: ["event_sourced", "EventSourced"],
-    step23: ["plugin", "Plugin"],         step24: ["hooks", "Hooks"],
-    step25: ["cli", "Cli"],               step26: ["schedule", "Schedule"],
-  };
-
-  /** 五语言仓库元信息：标签 / 仓库 / 场景路径模板（{id}=step01，{snake}/{Pascal} 按上表替换）。 */
-  const LANG_REPOS = [
-    { label: "Java",  emoji: "☕", repo: "https://github.com/fuzhengwei/ToyAgent",
-      path: "/tree/main/src/main/java/cn/xiaofuge/ai/agent/{id}" },
-    { label: "Python", emoji: "🐍", repo: "https://github.com/fuzhengwei/ToyAgent-Python",
-      path: "/blob/main/toyagent/agents/{id}_{snake}_agent.py" },
-    { label: "TS",    emoji: "🟦", repo: "https://github.com/fuzhengwei/ToyAgent-Typescript",
-      path: "/blob/main/src/agents/step{id0}{Pascal}Agent.ts" },
-    { label: "Go",    emoji: "🐹", repo: "https://github.com/fuzhengwei/ToyAgent-Go",
-      path: "/tree/main/agent/{id}" },
-    { label: "JS",    emoji: "🟨", repo: "https://github.com/fuzhengwei/ToyAgent-JS",
-      path: "/blob/main/src/agents/step{id0}{Pascal}Agent.js" },
-  ];
-
-  /** 渲染右侧文章面板头部的五语言源码链接组：home 指向各仓库根目录，场景指向对应章节。 */
   function renderSrcLinks() {
     const wrap = $("#srcLinks");
     if (wrap) wrap.innerHTML = "";
@@ -460,7 +421,7 @@
     }
   }
 
-  /** 总览：课程地图 + 场景卡片网格 + 进阶实战 + 作者信息 */
+  /** 总览：课程地图 + 场景卡片网格 */
   function renderOverview() {
     const wrap = document.createElement("div");
     wrap.className = "overview";
@@ -476,35 +437,6 @@
         "</div></div>"
       );
     }).join("");
-
-    // 进阶实战：与 ai-agent-guide 官网「实战项目」板块保持一致，全部可点击跳转
-    const GUIDE_SITE = "https://ai-agent-guide.xiaofuge.cn";
-    const LEARN_ROUTE = [
-      { icon: "🎓", name: "AI Agent 应用开发工程师学习计划", desc: "系统化学习路线，从基础到实战的完整成长路径", href: "https://bugstack.cn/md/zsxq/material/student-learn-ai.html", tag: "学习路线" }
-    ];
-    const GUIDE_PROJECTS = [
-      { icon: "🛡️", name: "WaLiAPI - AI LLM LocalGateway 本地网关系统", desc: "渠道分发、日志留存、日志审计、知识库", href: "https://bugstack.cn/md/project/waliapi/waliapi.html" },
-      { icon: "🖥️", name: "WaLiSSH - AI Shell 智能终端", desc: "AI 驱动的 Shell 智能终端，对话式操作云服务器", href: "https://bugstack.cn/md/project/walissh/walissh.html" },
-      { icon: "🤖", name: "WaLiCode - AI Coding 辅助编码", desc: "AI 辅助编程助手，智能代码生成与审查", href: "https://bugstack.cn/md/project/walicode/walicode.html" },
-      { icon: "🌐", name: "AI MCP Gateway 网关服务系统", desc: "MCP 协议网关，统一管理 AI 工具调用", href: "https://bugstack.cn/md/project/ai-mcp-gateway/ai-mcp-gateway.html" },
-      { icon: "🧩", name: "AI Agent 脚手架 + 场景应用", desc: "Spring AI + LangChain4j + Google ADK，智能体架构方案", href: "https://bugstack.cn/md/project/ai-agent-scaffold/ai-agent-scaffold.html" },
-      { icon: "🔗", name: "AI Agent 拖拉拽 + 动态配置", desc: "RAG、MCP、Prompt 动态编排与配置", href: "https://bugstack.cn/md/project/ai-knowledge/ai-knowledge.html" },
-      { icon: "🔍", name: "OpenAI 代码自动评审组件", desc: "AI 驱动的代码评审，自动发现代码问题", href: "https://bugstack.cn/md/zsxq/project/openai-code-review.html" },
-      { icon: "🔑", name: "OpenAI 大模型微服务应用体系构建", desc: "API-SDK、鉴权、公众号、微信支付", href: "https://bugstack.cn/md/zsxq/project/chatbot-api.html" },
-      { icon: "💬", name: "AI 智能问答助手", desc: "小型项目，对接知识星球", href: "https://bugstack.cn/md/zsxq/project/chatbot-api.html" },
-      { icon: "⚙️", name: "DSH Java · 智能体运行时基座", desc: "deepseek-harness-java：Java Agent 运行时与插件体系（新项目）", href: "https://dsh-java.xiaofuge.cn/", isNew: true }
-    ];
-    const NEW_PARADIGM = [
-      { icon: "🚀", name: "AI 新范式（0编码）", desc: "Vibe Coding 方式开发 + 运维（部署、压测、调优）", href: "https://bugstack.cn/md/project/ai-new-paradigm/ai-new-paradigm.html" }
-    ];
-    const linkCard = (p) =>
-      '<div class="card adv guide" data-href="' + p.href + '">' +
-      '<div class="card-top"><span class="card-num">' + (p.icon || "📗") + "</span><h4>" + p.name +
-      (p.isNew ? ' <span class="new-badge">NEW</span>' : "") + "</h4></div>" +
-      "<p>" + p.desc + "</p>" +
-      '<div class="card-chapters"><span class="chip mono-chip">↗ ' + p.href.replace(/^https?:\/\//, "").replace(/\/$/, "").split("/")[0] + "</span></div>" +
-      "</div>";
-    const learnCards = LEARN_ROUTE.map(linkCard).join("");
 
     // ===== Toy 桌面 3D 地图：7 分区 + 26 块积木 =====
     const DESK_ZONES = [
@@ -557,9 +489,6 @@
       '<div class="k-say">朕的 <b>Agent.chat()</b>，跑起来给朕看！</div>' +
       "</div>" +
       "</div></div></div>";
-    const projCards = GUIDE_PROJECTS.map(linkCard).join("");
-    const paradigmCards = NEW_PARADIGM.map(linkCard).join("");
-
     wrap.innerHTML =
       '<div class="hero">' +
       '<img class="logo-big" src="logo.png" alt="ToyAgent Logo">' +
@@ -577,42 +506,11 @@
       '<div class="sec-title">🗺 Toy 桌面 · 场景学习地图</div>' +
       deskHtml +
       '<div class="list-view" style="display:none"><div class="card-grid">' + cards + "</div></div>" +
-      '<div class="sec-title">🚀 学完之后 · 进阶实战</div>' +
-      '<p class="adv-lede">ToyAgent 刻意保持极简，帮你建立概念骨架。往下走有两条路：跟着「AI Agent 应用开发工程师学习计划」系统进阶，或进入星球完整工程，让能力在真实项目里长出来。</p>' +
-      '<div class="adv-sub">🎓 学习路线 · 系统化成长路径</div>' +
-      '<div class="card-grid">' + learnCards + "</div>" +
-      '<div class="adv-sub">🏗️ 实战项目 · 码农会锁 AI 系列</div>' +
-      '<div class="card-grid">' + projCards + "</div>" +
-      '<div class="adv-sub">🚀 AI 新范式</div>' +
-      '<div class="card-grid">' + paradigmCards + "</div>" +
-      '<div class="hint-bar">点击卡片进入对应场景 · 左下角 <span class="kbd">⚙</span> 可配置你自己的模型 · 回答附带实时执行轨迹</div>' +
-      '<div class="author-card">' +
-      '<div class="author-line"><b>👨‍💻 关于作者</b></div>' +
-      '<p><b>小傅哥</b>（fuzhengwei）· 《AI Agent 通识教程》主编，社群星球「码农会锁」主理人，已沉淀 20+ 实战项目。26 章配套教程与更多实战项目：</p>' +
-      '<p class="author-links">' +
-      '<a href="https://ai-agent-guide.xiaofuge.cn" target="_blank" rel="noopener">📗 在线阅读 ai-agent-guide.xiaofuge.cn</a>' +
-      '<a href="https://github.com/fuzhengwei" target="_blank" rel="noopener">🐙 GitHub @fuzhengwei</a>' +
-      '<a href="https://bugstack.cn" target="_blank" rel="noopener">🐛 博客 bugstack.cn</a>' +
-      "</p>" +
-      '<p class="author-license">ToyAgent 为教程配套练习项目 · <a href="https://github.com/fuzhengwei/ToyAgent" target="_blank" rel="noopener">GitHub 仓库 ↗</a></p>' +
-      "</div>" +
-      '<div class="beian-bar">' +
-      '<a href="https://github.com/fuzhengwei/ai-agent-guide" target="_blank" rel="noopener">配套教程 ai-agent-guide</a>' +
-      "<span>·</span>" +
-      '<a href="http://beian.miit.gov.cn" target="_blank" rel="noopener">津ICP备2025037015号-1</a>' +
-      "<span>·</span>" +
-      '<a href="http://www.beian.gov.cn/portal/registerSystemInfo?recordcode=11010102000001" target="_blank" rel="noopener">公安备案 京公网安备11010102000001号</a>' +
-      "<span>·</span>" +
-      "<span>MIT 协议 © 2023-2026 小傅哥，All rights reserved.</span>" +
-      "</div>";
+      '<div class="hint-bar">点击卡片进入对应场景 · 左下角 <span class="kbd">⚙</span> 可配置你自己的模型 · 回答附带实时执行轨迹</div>';
 
     chatArea.appendChild(wrap);
     wrap.querySelectorAll(".card:not(.adv)").forEach((card) => {
       card.addEventListener("click", () => (location.hash = card.dataset.id));
-    });
-    // 教程实战篇章卡片 → 新标签打开在线教程
-    wrap.querySelectorAll(".card.guide").forEach((card) => {
-      card.addEventListener("click", () => window.open(card.dataset.href, "_blank", "noopener"));
     });
 
     // ===== Toy 桌面交互：视图切换 / 拖拽旋转 / 积木点击 / 自适应缩放 =====

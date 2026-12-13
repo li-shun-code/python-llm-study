@@ -1,306 +1,454 @@
 import { sidebar } from "vuepress-theme-hope";
 
 export default sidebar({
-  // 场景实验室：每个 MVP 独立成菜单项，不再目录套目录
-  "/agent-lab/": [
-    {
-      text: "弧线一 · 基础内核",
-      collapsible: false,
-      children: [
-        "01-chat-mvp.md",
-        "02-prompt-layers.md",
-        "03-json-guard.md",
-      ],
-    },
-    {
-      text: "弧线二 · 记忆与知识",
-      collapsible: false,
-      children: [
-        "04-memory-window.md",
-        "05-rag-anti-hallucination.md",
-        "06-hybrid-rerank.md",
-      ],
-    },
-    {
-      text: "弧线三 · 工具与 ReAct",
-      collapsible: false,
-      children: [
-        "07-function-calling.md",
-        "08-react-loop.md",
-        "09-thinking-multimodal.md",
-      ],
-    },
-    {
-      text: "弧线四 · Harness 与合体",
-      collapsible: false,
-      children: [
-        "10-multi-agent-router.md",
-        "11-harness-guardrails.md",
-        "12-toy-harness-capstone.md",
-      ],
-    },
-    {
-      text: "专题精讲与排坑手册",
-      collapsible: false,
-      children: [
-        "react-and-harness.md",
-        "llm-pitfalls-solutions.md",
-      ],
-    },
-  ],
-
-  // 分区 1：只在进入 /python-basics/ 时显示本分区侧边栏
   "/python-basics/": [
     {
-      text: "第一阶段：Python 与开发基石",
-      collapsible: false,
-      children: [
-        "01-setup-and-first-code.md",
-        "02-flow-and-data.md",
-        "03-functions-files-and-web.md",
-        "04-oop-errors-and-http.md",
-        "05-pandas-and-git.md",
-      ],
+      "text": "30-Days-Of-Python · 基础语法（Day 01~10）",
+      "collapsible": false,
+      "children": [
+        "01-day.md",
+        "02-day.md",
+        "03-day.md",
+        "04-day.md",
+        "05-day.md",
+        "06-day.md",
+        "07-day.md",
+        "08-day.md",
+        "09-day.md",
+        "10-day.md"
+      ]
     },
     {
-      text: "新手急救与速查词典",
-      collapsible: false,
-      children: [
-        "troubleshooting-guide.md",
-        "glossary.md",
-      ],
+      "text": "30-Days-Of-Python · 函数与进阶（Day 11~20）",
+      "collapsible": true,
+      "children": [
+        "11-day.md",
+        "12-day.md",
+        "13-day.md",
+        "14-day.md",
+        "15-day.md",
+        "16-day.md",
+        "17-day.md",
+        "18-day.md",
+        "19-day.md",
+        "20-day.md"
+      ]
     },
+    {
+      "text": "30-Days-Of-Python · 面向对象与 Web（Day 21~30）",
+      "collapsible": true,
+      "children": [
+        "21-day.md",
+        "22-day.md",
+        "23-day.md",
+        "24-day.md",
+        "25-day.md",
+        "26-day.md",
+        "27-day.md",
+        "28-day.md",
+        "29-day.md",
+        "30-day.md"
+      ]
+    }
   ],
-
-  // 分区 2：只在进入 /llm-core/ 时显示大模型核心能力侧边栏
   "/llm-core/": [
     {
-      text: "第二阶段：大模型核心能力",
-      collapsible: false,
-      children: [
-        "06-llm-principles-and-tokens.md",
-        "07-llm-api-and-streaming.md",
-        "08-prompt-and-json.md",
-        "09-thinking-and-multimodal.md",
-        "10-ollama-and-dify.md",
-        "11-streamlit-chat-ui.md",
-      ],
-    },
+      "text": "微软官方 · 生成式 AI 入门（00~11）",
+      "collapsible": false,
+      "children": [
+        "00-course-setup.md",
+        "01-introduction-to-genai.md",
+        "02-exploring-and-comparing-different-llms.md",
+        "03-using-generative-ai-responsibly.md",
+        "04-prompt-engineering-fundamentals.md",
+        "05-advanced-prompts.md",
+        "06-text-generation-apps.md",
+        "07-building-chat-applications.md",
+        "08-building-search-applications.md",
+        "09-building-image-applications.md",
+        "10-building-low-code-ai-applications.md",
+        "11-integrating-with-function-calling.md"
+      ]
+    }
   ],
-
-  // 分区 3：只在进入 /rag-data/ 时显示 RAG 与数据问答侧边栏
   "/rag-data/": [
     {
-      text: "第三阶段：RAG 知识库与数据问答",
-      collapsible: false,
-      children: [
-        "12-document-parsing.md",
-        "13-embedding-and-chunking.md",
-        "14-vector-db-and-rerank.md",
-        "15-text2sql.md",
-        "16-rag-eval-and-finetune.md",
-      ],
-    },
+      "text": "微软官方 · RAG、微调与工程进阶（12~21）",
+      "collapsible": false,
+      "children": [
+        "12-designing-ux-for-ai-applications.md",
+        "13-securing-ai-applications.md",
+        "14-the-generative-ai-application-lifecycle.md",
+        "15-rag-and-vector-databases.md",
+        "16-open-source-models.md",
+        "17-ai-agents.md",
+        "18-fine-tuning.md",
+        "19-slm.md",
+        "20-mistral.md",
+        "21-meta.md"
+      ]
+    }
   ],
-
-  // 分区 4：只在进入 /agent-ops/ 时显示 Agent、框架与工程上线侧边栏
   "/agent-ops/": [
     {
-      text: "工具、记忆与主流框架",
-      collapsible: false,
-      children: [
-        "17-function-calling.md",
-        "18-memory-management.md",
-        "19-agent-and-workflow.md",
-        "20-langchain-and-langgraph.md",
-        "21-multi-agent-and-skills.md",
-        "22-mcp-intro.md",
-      ],
+      "text": "微软官方 · AI 智能体基础与设计模式（00~09）",
+      "collapsible": false,
+      "children": [
+        "00-course-setup.md",
+        "01-intro-to-ai-agents.md",
+        "02-explore-agentic-frameworks.md",
+        "03-agentic-design-patterns.md",
+        "04-tool-use.md",
+        "05-agentic-rag.md",
+        "06-building-trustworthy-agents.md",
+        "07-planning-design.md",
+        "08-multi-agent.md",
+        "09-metacognition.md"
+      ]
     },
     {
-      text: "安全、可观测性与上线",
-      collapsible: false,
-      children: [
-        "23-safety-cost-and-trace.md",
-        "24-testing-and-deploy.md",
-      ],
-    },
+      "text": "微软官方 · 协议、记忆、生产与安全（10~18）",
+      "collapsible": true,
+      "children": [
+        "10-ai-agents-production.md",
+        "11-agentic-protocols.md",
+        "12-context-engineering.md",
+        "13-agent-memory.md",
+        "14-microsoft-agent-framework.md",
+        "15-browser-use.md",
+        "16-deploying-scalable-agents.md",
+        "17-creating-local-ai-agents.md",
+        "18-securing-ai-agents.md"
+      ]
+    }
   ],
-
-  // 分区 5：只在进入 /capstone/ 时显示综合大模型实战侧边栏
+  "/agent-lab/": [
+    {
+      "text": "核心内核与基础模式",
+      "collapsible": false,
+      "children": [
+        "01-agent-while-loop.md",
+        "02-designing-tools.md",
+        "03-context-engineering.md",
+        "04-memory-agent.md",
+        "05-memory-conversational.md"
+      ]
+    },
+    {
+      "text": "框架、协议与多智能体",
+      "collapsible": false,
+      "children": [
+        "06-langgraph-tutorial.md",
+        "07-mcp-tutorial.md",
+        "08-multi-agent-collab.md",
+        "09-human-in-the-loop.md"
+      ]
+    },
+    {
+      "text": "行业场景实战案例",
+      "collapsible": false,
+      "children": [
+        "10-customer-support.md",
+        "11-document-intake.md",
+        "12-database-discovery.md",
+        "13-e2e-testing-agent.md",
+        "14-clause-ai-contract.md"
+      ]
+    }
+  ],
+  "/vibe-coding/": [
+    {
+      "text": "第一阶段 · 从零做出原型",
+      "collapsible": false,
+      "children": [
+        "00-introduction.md",
+        "01-learning-map.md",
+        "02-ai-capabilities-through-games.md",
+        "03-finding-great-idea.md",
+        "04-introduction-to-ai-ide.md",
+        "05-building-prototype.md",
+        "06-integrating-ai-capabilities.md",
+        "07-complete-project-practice.md",
+        "08-common-errors.md"
+      ]
+    },
+    {
+      "text": "第二阶段 · 全栈工程与上线",
+      "collapsible": false,
+      "children": [
+        "09-database-supabase.md",
+        "10-ai-interface-code.md",
+        "11-git-workflow.md",
+        "12-deployment.md",
+        "13-dify-knowledge-base.md"
+      ]
+    }
+  ],
+  "/data-structures/": [
+    {
+      "text": "第 2 章 · 复杂度分析",
+      "collapsible": false,
+      "children": [
+        "01-01-exercises.md",
+        "01-02-iteration_and_recursion.md",
+        "01-03-performance_evaluation.md",
+        "01-04-space_complexity.md",
+        "01-05-summary.md",
+        "01-06-time_complexity.md"
+      ]
+    },
+    {
+      "text": "第 3 章 · 数据结构",
+      "collapsible": false,
+      "children": [
+        "02-01-basic_data_types.md",
+        "02-02-character_encoding.md",
+        "02-03-classification_of_data_structure.md",
+        "02-04-exercises.md",
+        "02-05-number_encoding.md",
+        "02-06-summary.md"
+      ]
+    },
+    {
+      "text": "第 4 章 · 数组与链表",
+      "collapsible": true,
+      "children": [
+        "03-01-array.md",
+        "03-02-exercises.md",
+        "03-03-linked_list.md",
+        "03-04-list.md",
+        "03-05-ram_and_cache.md",
+        "03-06-summary.md"
+      ]
+    },
+    {
+      "text": "第 5 章 · 栈与队列",
+      "collapsible": true,
+      "children": [
+        "04-01-deque.md",
+        "04-02-exercises.md",
+        "04-03-queue.md",
+        "04-04-stack.md",
+        "04-05-summary.md"
+      ]
+    },
+    {
+      "text": "第 6 章 · 哈希表",
+      "collapsible": true,
+      "children": [
+        "05-01-exercises.md",
+        "05-02-hash_algorithm.md",
+        "05-03-hash_collision.md",
+        "05-04-hash_map.md",
+        "05-05-summary.md"
+      ]
+    },
+    {
+      "text": "第 7 章 · 树",
+      "collapsible": true,
+      "children": [
+        "06-01-array_representation_of_tree.md",
+        "06-02-avl_tree.md",
+        "06-03-binary_search_tree.md",
+        "06-04-binary_tree.md",
+        "06-05-binary_tree_traversal.md",
+        "06-06-exercises.md",
+        "06-07-summary.md"
+      ]
+    },
+    {
+      "text": "第 8 章 · 堆",
+      "collapsible": true,
+      "children": [
+        "07-01-build_heap.md",
+        "07-02-exercises.md",
+        "07-03-heap.md",
+        "07-04-summary.md",
+        "07-05-top_k.md"
+      ]
+    },
+    {
+      "text": "第 9 章 · 图",
+      "collapsible": true,
+      "children": [
+        "08-01-exercises.md",
+        "08-02-graph.md",
+        "08-03-graph_operations.md",
+        "08-04-graph_traversal.md",
+        "08-05-summary.md"
+      ]
+    },
+    {
+      "text": "第 10 章 · 搜索",
+      "collapsible": true,
+      "children": [
+        "09-01-binary_search.md",
+        "09-02-binary_search_edge.md",
+        "09-03-binary_search_insertion.md",
+        "09-04-exercises.md",
+        "09-05-replace_linear_by_hashing.md",
+        "09-06-searching_algorithm_revisited.md",
+        "09-07-summary.md"
+      ]
+    },
+    {
+      "text": "第 11 章 · 排序",
+      "collapsible": true,
+      "children": [
+        "10-01-bubble_sort.md",
+        "10-02-bucket_sort.md",
+        "10-03-counting_sort.md",
+        "10-04-exercises.md",
+        "10-05-heap_sort.md",
+        "10-06-insertion_sort.md",
+        "10-07-merge_sort.md",
+        "10-08-quick_sort.md",
+        "10-09-radix_sort.md",
+        "10-10-selection_sort.md",
+        "10-11-sorting_algorithm.md",
+        "10-12-summary.md"
+      ]
+    },
+    {
+      "text": "第 12 章 · 分治",
+      "collapsible": true,
+      "children": [
+        "11-01-binary_search_recur.md",
+        "11-02-build_binary_tree_problem.md",
+        "11-03-divide_and_conquer.md",
+        "11-04-exercises.md",
+        "11-05-hanota_problem.md",
+        "11-06-summary.md"
+      ]
+    },
+    {
+      "text": "第 13 章 · 回溯",
+      "collapsible": true,
+      "children": [
+        "12-01-backtracking_algorithm.md",
+        "12-02-exercises.md",
+        "12-03-n_queens_problem.md",
+        "12-04-permutations_problem.md",
+        "12-05-subset_sum_problem.md",
+        "12-06-summary.md"
+      ]
+    },
+    {
+      "text": "第 14 章 · 动态规划",
+      "collapsible": true,
+      "children": [
+        "13-01-dp_problem_features.md",
+        "13-02-dp_solution_pipeline.md",
+        "13-03-edit_distance_problem.md",
+        "13-04-exercises.md",
+        "13-05-intro_to_dynamic_programming.md",
+        "13-06-knapsack_problem.md",
+        "13-07-summary.md",
+        "13-08-unbounded_knapsack_problem.md"
+      ]
+    },
+    {
+      "text": "第 15 章 · 贪心",
+      "collapsible": true,
+      "children": [
+        "14-01-exercises.md",
+        "14-02-fractional_knapsack_problem.md",
+        "14-03-greedy_algorithm.md",
+        "14-04-max_capacity_problem.md",
+        "14-05-max_product_cutting_problem.md",
+        "14-06-summary.md"
+      ]
+    }
+  ],
+  "/computer-networks/": [
+    {
+      "text": "一 · 网络模型与底层通信",
+      "collapsible": false,
+      "children": [
+        "01-osi-model.md",
+        "02-tcp-ip.md",
+        "03-mac-address.md",
+        "04-frame-and-switches.md",
+        "05-switches.md"
+      ]
+    },
+    {
+      "text": "二 · 网络层、IP 与路由",
+      "collapsible": false,
+      "children": [
+        "06-ipv4.md",
+        "07-subnet-mask.md",
+        "08-subnetting-and-cidr.md",
+        "09-arp.md",
+        "10-routers-and-nat.md",
+        "11-nat.md"
+      ]
+    },
+    {
+      "text": "三 · 传输层、应用层与安全排障",
+      "collapsible": false,
+      "children": [
+        "12-tcp.md",
+        "13-udp.md",
+        "14-dns.md",
+        "15-network-security.md",
+        "16-troubleshooting.md"
+      ]
+    }
+  ],
   "/capstone/": [
     {
-      text: "实战一：企业级智能客服（25~28）",
-      collapsible: false,
-      children: [
+      "text": "实战一：企业级智能客服（25~28）",
+      "collapsible": false,
+      "children": [
         "live-demo.md",
         "25-cs-overview-and-data.md",
         "26-cs-code-walkthrough.md",
         "27-cs-agent-and-ui.md",
         "28-cs-run-and-next-steps.md",
-        "github-pages-guide.md",
-      ],
+        "github-pages-guide.md"
+      ]
     },
     {
-      text: "更多完整大模型应用案例（29~31）",
-      collapsible: false,
-      children: [
+      "text": "更多完整大模型应用案例（29~31）",
+      "collapsible": false,
+      "children": [
         "data-copilot-demo.md",
         "29-data-copilot-guide.md",
         "contract-audit-demo.md",
         "30-contract-audit-guide.md",
         "deep-research-demo.md",
-        "31-deep-research-guide.md",
-      ],
-    },
+        "31-deep-research-guide.md"
+      ]
+    }
   ],
-
-  // 分区 6：计算机网络零基础 12 章完整课程
-  "/computer-networks/": [
-    {
-      text: "课程导读与学习地图",
-      collapsible: false,
-      children: [
-        "00-overview.md",
-      ],
-    },
-    {
-      text: "一 · 底层通信基石（第 1~3 章）",
-      collapsible: false,
-      children: [
-        "01-what-is-network-and-performance.md",
-        "02-physical-layer-and-media.md",
-        "03-data-link-layer-mac-and-switch.md",
-      ],
-    },
-    {
-      text: "二 · 网络层与全球寻址（第 4~5 章）",
-      collapsible: false,
-      children: [
-        "04-ip-binary-and-subnet-cidr.md",
-        "05-arp-icmp-dhcp-and-routing.md",
-      ],
-    },
-    {
-      text: "三 · 传输层与可靠通信（第 6~8 章）",
-      collapsible: false,
-      children: [
-        "06-ports-udp-and-reliable-transmission.md",
-        "07-tcp-handshake-and-flow-control.md",
-        "08-tcp-states-and-troubleshooting.md",
-      ],
-    },
-    {
-      text: "四 · 应用层与工程安全（第 9~12 章）",
-      collapsible: false,
-      children: [
-        "09-dns-ftp-email-and-url-journey.md",
-        "10-http-sse-websocket-and-evolution.md",
-        "11-https-tls-and-network-security.md",
-        "12-cors-nginx-socket-and-tools.md",
-      ],
-    },
-  ],
-
-  // 分区 7：逻辑学导论（第15版）完整重译课程
   "/logic-101/": [
     {
-      text: "课程导读与逻辑史",
-      collapsible: false,
-      children: [
+      "text": "课程导读与逻辑史",
+      "collapsible": false,
+      "children": [
         "00-overview.md",
-        "00-history-of-logic.md",
-      ],
+        "00-history-of-logic.md"
+      ]
     },
     {
-      text: "第一部分：逻辑与语言",
-      collapsible: false,
-      children: [
+      "text": "第一部分：逻辑与语言",
+      "collapsible": false,
+      "children": [
         "01-basic-concepts.md",
         "02-analyzing-arguments.md",
         "03-language-and-definitions.md",
-        "04-fallacies.md",
-      ],
+        "04-fallacies.md"
+      ]
     },
     {
-      text: "第二部分 A 篇：三段论逻辑",
-      collapsible: false,
-      children: [
+      "text": "第二部分 A 篇：三段论逻辑",
+      "collapsible": false,
+      "children": [
         "05-categorical-propositions.md",
         "06-categorical-syllogisms.md",
-        "07-arguments-in-ordinary-language.md",
-      ],
-    },
-  ],
-
-  // 分区 8：数据结构独立课程（工程与面试双修 · Python 实操）
-  "/data-structures/": [
-    {
-      text: "一、导读与基本功",
-      collapsible: false,
-      children: [
-        "00-overview.md",
-        "01-complexity.md",
-      ],
-    },
-    {
-      text: "二、线性结构（最高频）",
-      collapsible: false,
-      children: [
-        "02-array-and-linked-list.md",
-        "03-stack-and-queue.md",
-        "04-hash-table.md",
-        "05-string-matching.md",
-      ],
-    },
-    {
-      text: "三、树、堆与图（中高级分水岭）",
-      collapsible: false,
-      children: [
-        "06-binary-tree.md",
-        "07-balanced-tree-and-bplus.md",
-        "08-heap-and-priority-queue.md",
-        "09-graph.md",
-      ],
-    },
-    {
-      text: "四、查找、排序与工程实战",
-      collapsible: false,
-      children: [
-        "10-search-and-sort.md",
-        "11-engineering-patterns.md",
-      ],
-    },
-    {
-      text: "五、图解核心算法专题",
-      collapsible: false,
-      children: [
-        "12-two-pointers-and-sliding-window.md",
-        "13-backtracking-and-pruning.md",
-        "14-dp-and-greedy.md",
-      ],
-    },
-  ],
-
-  // 分区 9：Vibe Coding（AI 编码实战课）
-  "/vibe-coding/": [
-    {
-      text: "课程导读",
-      collapsible: false,
-      children: [
-        "00-overview.md",
-      ],
-    },
-    {
-      text: "核心实战 5 讲",
-      collapsible: false,
-      children: [
-        "01-tools-landscape.md",
-        "02-spec-and-prompting.md",
-        "03-context-and-rules.md",
-        "04-debug-test-and-workflow.md",
-        "05-security-and-pitfalls.md",
-      ],
-    },
-  ],
+        "07-arguments-in-ordinary-language.md"
+      ]
+    }
+  ]
 });

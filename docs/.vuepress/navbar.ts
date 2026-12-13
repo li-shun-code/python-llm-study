@@ -7,34 +7,34 @@ export default navbar([
   },
   {
     text: "Python 基础",
-    link: "/python-basics/01-setup-and-first-code",
+    link: "/python-basics/01-day",
   },
   {
     text: "AI 大模型",
     children: [
       {
-        text: "系统教程（06~24）",
+        text: "微软官方开源课程",
         children: [
           {
-            text: "① 大模型核心能力（06~11）",
-            link: "/llm-core/06-llm-principles-and-tokens",
+            text: "① 生成式 AI 入门（00~11）",
+            link: "/llm-core/00-course-setup",
           },
           {
-            text: "② RAG 知识库与查库（12~16）",
-            link: "/rag-data/12-document-parsing",
+            text: "② RAG、微调与工程进阶（12~21）",
+            link: "/rag-data/12-designing-ux-for-ai-applications",
           },
           {
-            text: "③ Agent、框架与上线（17~24）",
-            link: "/agent-ops/17-function-calling",
+            text: "③ AI 智能体完整课程（00~18）",
+            link: "/agent-ops/00-course-setup",
           },
         ],
       },
       {
-        text: "综合实战与 AI 编码",
+        text: "Vibe Coding 与综合实战",
         children: [
           {
-            text: "⚡ Vibe Coding：AI 编码实战课（全 6 讲）",
-            link: "/vibe-coding/00-overview",
+            text: "⚡ Easy-Vibe · AI 编码实战课",
+            link: "/vibe-coding/00-introduction",
           },
           {
             text: "🚀 企业级智能客服实战（25~28）",
@@ -52,32 +52,24 @@ export default navbar([
             text: "🔬 智研 Studio · 多智能体深度研报",
             link: "/capstone/deep-research-demo",
           },
-          {
-            text: "🛠️ 8 大排坑手册与 ReAct 专题",
-            link: "/agent-lab/llm-pitfalls-solutions",
-          },
-          {
-            text: "📖 大模型黑话速查词典",
-            link: "/python-basics/glossary",
-          },
         ],
       },
     ],
   },
   {
-    text: "场景实验室",
-    link: "/agent-lab/studio",
+    text: "Agent 实验室",
+    link: "/agent-lab/01-agent-while-loop",
   },
   {
     text: "计算机基础",
     children: [
       {
-        text: "🧱 图解数据结构与算法（全 15 讲）",
-        link: "/data-structures/00-overview",
+        text: "🧱 《Hello 算法》图解数据结构与算法",
+        link: "/data-structures/01-01-exercises",
       },
       {
-        text: "🌐 图解计算机网络（全 13 讲 · 动画 + Python）",
-        link: "/computer-networks/00-overview",
+        text: "🌐 图解计算机网络（全 16 讲）",
+        link: "/computer-networks/01-osi-model",
       },
     ],
   },

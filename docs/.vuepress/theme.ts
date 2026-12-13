@@ -16,6 +16,7 @@ export default hopeTheme({
   docsDir: "docs",
 
   navbar,
+  navbarAutoHide: "none",
   sidebar,
 
   displayFooter: true,

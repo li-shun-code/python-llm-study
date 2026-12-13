@@ -34,8 +34,12 @@ export default navbar([
     text: "AI 大模型",
     children: [
       {
-        text: "系统教程（06~24）",
+        text: "系统教程",
         children: [
+          {
+            text: "📚 AI Agent 通识教程（29 章可视化 + 题库）",
+            link: "/agent-lab/guide",
+          },
           {
             text: "① 大模型核心能力（06~11）",
             link: "/llm-core/06-llm-principles-and-tokens",
@@ -84,6 +88,10 @@ export default navbar([
         ],
       },
     ],
+  },
+  {
+    text: "Agent 教程",
+    link: "/agent-lab/guide",
   },
   {
     text: "场景实验室",

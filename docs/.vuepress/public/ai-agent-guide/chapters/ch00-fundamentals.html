@@ -1,0 +1,1157 @@
+<!-- 第0章：Agent 能力全景展示 -->
+<h1 class="chapter-title">第0章 Agent 能力全景展示</h1>
+<p class="chapter-subtitle">🎬 序章</p>
+
+<div class="card" style="border-left: 3px solid var(--color-accent);">
+  <div class="card-title">📍 这一章怎么读</div>
+  <p>这不是术语章，而是<strong>建立直觉</strong>的序章。你只需要先记住三件事：Agent 不只是聊天、Agent 会自己决定下一步做什么、Agent 不是万能的，只有在"需要调用工具、需要多步决策、需要持续反馈"时才值得使用。</p>
+  <p style="margin-top: 12px;"><strong>小白路线</strong>：先看 0.1 和 0.2，建立感受后立刻进入第1章基础概念。</p>
+  <p><strong>开发路线</strong>：重点看 0.1、0.3、0.4，快速建立"能力地图 → 实现组件"的对应关系。</p>
+  <p><strong>面试路线</strong>：这一章只回答"Agent 是什么、比 ChatBot 强在哪、适合解决什么问题"，不要在这里死记底层术语。</p>
+</div>
+
+<!-- ===== 0.1 五分钟体验 Agent ===== -->
+<h2 class="section-heading">0.1 五分钟体验 Agent</h2>
+
+<p>在深入学习 Token、Prompt、Embedding 这些底层概念之前，先让我们<strong>直观感受一下 Agent 到底能做什么</strong>。与其从定义开始，不如从一个真实的交互开始——你问一个问题，Agent 自己判断意图、选择工具、获取数据、总结回答。整个过程你不需要告诉它"该查天气"或"该用哪个 API"，它<strong>自主决策、自主行动</strong>。</p>
+
+<p>下面这个演示模拟了一个天气查询 Agent 的完整工作流程。注意观察每个步骤中 Agent 的"思考过程"——这正是 Agent 和普通 ChatBot 的核心区别：<strong>ChatBot 只能聊天，Agent 能行动</strong>。</p>
+
+<h3 class="sub-heading">Agent 交互流程图</h3>
+
+<!-- SVG 动画：Agent 完整交互流程 -->
+<div class="flowchart-container" id="agentDemoFlowChart"></div>
+
+<script>
+setTimeout(() => {
+  FlowChart.render('agentDemoFlowChart', {
+    nodes: [
+      { id: 'user_ask', label: '用户提问\n"北京明天适合户外运动吗？"', type: 'start' },
+      { id: 'think1', label: '🧠 思考\n用户关心天气+温度\n需要调用天气API', type: 'process' },
+      { id: 'act1', label: '⚡ 行动\n调用 get_weather\n(city="北京")', type: 'tool' },
+      { id: 'observe1', label: '👀 观察\nAPI返回：晴, 28°C\n湿度45%, 微风', type: 'process' },
+      { id: 'think2', label: '🧠 思考\n28°C适合运动\n湿度适中\n微风不影响\n可以给出建议', type: 'process' },
+      { id: 'reply', label: '💬 最终回答\n"北京明天晴28°C\n非常适合户外运动\n建议早上10点前\n避免午后高温"', type: 'end' }
+    ],
+    edges: [
+      { from: 'user_ask', to: 'think1', label: '感知' },
+      { from: 'think1', to: 'act1', label: '决策' },
+      { from: 'act1', to: 'observe1', label: '执行' },
+      { from: 'observe1', to: 'think2', label: '观察' },
+      { from: 'think2', to: 'reply', label: '总结' }
+    ],
+    animate: true
+  });
+}, 300);
+</script>
+
+<h3 class="sub-heading">交互式对话模拟</h3>
+
+<p>下面是一个逐步展示的对话模拟——每一行会按时间顺序依次出现，让你看到 Agent 是如何<strong>一步步</strong>完成任务的。整个过程不到 5 秒，但背后包含了"感知→思考→行动→观察→回答"的完整闭环。</p>
+
+<style>
+.agent-demo-chat {
+  background: var(--color-bg-secondary, #f8f9fa);
+  border: 1px solid var(--color-border-light, #e5e7eb);
+  border-radius: 12px;
+  padding: 24px;
+  max-width: 700px;
+  margin: 16px auto;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.agent-demo-chat .chat-line {
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border-radius: 8px;
+}
+.agent-demo-chat .chat-line.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.agent-demo-chat .chat-user {
+  background: var(--color-primary, #4f46e5);
+  color: #fff;
+  margin-left: 40px;
+  border-bottom-right-radius: 2px;
+}
+.agent-demo-chat .chat-thought {
+  background: var(--color-bg-tertiary, #fef3c7);
+  border-left: 4px solid var(--color-warning, #f59e0b);
+  color: var(--color-text-primary, #1f2937);
+}
+.agent-demo-chat .chat-action {
+  background: var(--color-bg-tertiary, #dbeafe);
+  border-left: 4px solid var(--color-info, #3b82f6);
+  color: var(--color-text-primary, #1f2937);
+}
+.agent-demo-chat .chat-observe {
+  background: var(--color-bg-tertiary, #d1fae5);
+  border-left: 4px solid var(--color-success, #10b981);
+  color: var(--color-text-primary, #1f2937);
+}
+.agent-demo-chat .chat-reply {
+  background: var(--color-bg-tertiary, #f3e8ff);
+  border-left: 4px solid var(--color-purple, #8b5cf6);
+  color: var(--color-text-primary, #1f2937);
+  font-weight: 500;
+}
+.agent-demo-chat .chat-label {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+  display: block;
+}
+.agent-demo-chat .chat-user .chat-label { color: rgba(255,255,255,0.8); }
+.agent-demo-chat .chat-thought .chat-label { color: var(--color-warning, #f59e0b); }
+.agent-demo-chat .chat-action .chat-label { color: var(--color-info, #3b82f6); }
+.agent-demo-chat .chat-observe .chat-label { color: var(--color-success, #10b981); }
+.agent-demo-chat .chat-reply .chat-label { color: var(--color-purple, #8b5cf6); }
+
+.agent-demo-btn {
+  display: inline-block;
+  background: var(--color-primary, #4f46e5);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 24px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  margin: 8px auto;
+  transition: background 0.2s, transform 0.1s;
+  text-align: center;
+}
+.agent-demo-btn:hover {
+  background: var(--color-primary-dark, #4338ca);
+  transform: translateY(-1px);
+}
+.agent-demo-btn:active { transform: translateY(0); }
+</style>
+
+<div class="agent-demo-chat" id="agentDemoChat">
+  <div class="chat-line chat-user" data-step="1">
+    <span class="chat-label">👤 用户</span>
+    北京明天适合户外运动吗？
+  </div>
+  <div class="chat-line chat-thought" data-step="2">
+    <span class="chat-label">🧠 思考 (Thought)</span>
+    用户问的是"适合户外运动吗"，这需要天气信息来判断。我需要知道温度、天气状况、湿度等数据。应该调用 get_weather 工具查询北京明天的天气。
+  </div>
+  <div class="chat-line chat-action" data-step="3">
+    <span class="chat-label">⚡ 行动 (Action)</span>
+    调用工具：<code>get_weather(city="北京", date="2026-07-03")</code>
+  </div>
+  <div class="chat-line chat-observe" data-step="4">
+    <span class="chat-label">👀 观察 (Observation)</span>
+    天气API返回：晴，最高温 28°C，最低温 19°C，湿度 45%，风速 3m/s（微风），紫外线指数中等，空气质量良好。
+  </div>
+  <div class="chat-line chat-thought" data-step="5">
+    <span class="chat-label">🧠 思考 (Thought)</span>
+    根据观察数据分析：28°C 是舒适的运动温度，晴天无雨，湿度 45% 适宜，微风不影响运动，空气质量良好。紫外线中等需要注意防晒。综合判断：非常适合户外运动。
+  </div>
+  <div class="chat-line chat-reply" data-step="6">
+    <span class="chat-label">💬 最终回答 (Final Answer)</span>
+    北京明天非常适合户外运动！☀️ 天气晴朗，气温 19-28°C，湿度适中（45%），微风，空气质量良好。<br><br>
+    <strong>建议：</strong>推荐早上 7-10 点或下午 4 点后运动，避免午后高温时段。紫外线中等，记得涂防晒霜。适合跑步、骑行、登山等各类户外活动。
+  </div>
+</div>
+
+<button class="agent-demo-btn" onclick="startAgentDemo()">▶ 点击开始演示</button>
+<button class="agent-demo-btn" onclick="resetAgentDemo()" style="background: var(--color-text-secondary, #6b7280);">↺ 重置</button>
+
+<script>
+// 跟踪演示动画的所有定时器，便于重置时清理，避免重复点击导致动画叠加
+var agentDemoTimers = [];
+var agentDemoRunning = false;
+
+function clearAgentDemoTimers() {
+  agentDemoTimers.forEach(id => clearTimeout(id));
+  agentDemoTimers = [];
+  agentDemoRunning = false;
+}
+
+function startAgentDemo() {
+  // 若已有动画在跑，先清理，避免多次点击叠加
+  clearAgentDemoTimers();
+  // 重置所有行的可见状态，从头播放
+  resetAgentDemo();
+  agentDemoRunning = true;
+  var lines = document.querySelectorAll('#agentDemoChat .chat-line');
+  lines.forEach((line, index) => {
+    var id = setTimeout(() => {
+      line.classList.add('visible');
+      if (index === lines.length - 1) agentDemoRunning = false;
+    }, (index + 1) * 800);
+    agentDemoTimers.push(id);
+  });
+}
+
+function resetAgentDemo() {
+  // 清理正在等待的定时器，防止重置后旧定时器又把行显示出来
+  clearAgentDemoTimers();
+  var lines = document.querySelectorAll('#agentDemoChat .chat-line');
+  lines.forEach(line => {
+    line.classList.remove('visible');
+  });
+}
+
+// 自动启动演示（页面加载后）
+setTimeout(startAgentDemo, 2000);
+</script>
+
+<p>看到这个演示后，你可能已经注意到几个关键点：</p>
+
+<div class="card">
+  <div class="card-title">🔑 Agent vs ChatBot：核心差异</div>
+  <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+    <thead>
+      <tr style="border-bottom: 2px solid var(--color-border);">
+        <th style="text-align: left; padding: 12px 8px; color: var(--color-primary);">对比维度</th>
+        <th style="text-align: left; padding: 12px 8px; color: var(--color-primary);">普通 ChatBot</th>
+        <th style="text-align: left; padding: 12px 8px; color: var(--color-primary);">AI Agent</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500;">回答方式</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">基于训练数据直接回答</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">判断是否需要工具，主动调用获取实时数据</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500;">数据来源</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">只能用训练时的历史数据</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">可以调用 API、搜索网页、查询数据库</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500;">思考过程</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">一次生成，无中间步骤</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">Thought→Action→Observation 循环推理</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500;">纠错能力</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">无法自我纠错</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">观察结果后可重新决策，自动纠错</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 8px; font-weight: 500;">记忆能力</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">仅限当前对话上下文</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">短期+长期记忆，跨会话保持</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<p>这就是 Agent 的魅力——它不是"更聪明的聊天机器人"，而是<strong>一个能自主感知、思考、行动、观察的数字助手</strong>。接下来的章节会带你深入了解 Agent 的每一个能力维度和底层原理。</p>
+
+<div class="quote">
+  "不要从定义开始学 Agent，从体验开始。看它做了什么，再理解它怎么做。"
+</div>
+
+<!-- ===== 0.2 Agent 能力全景图 ===== -->
+<h2 class="section-heading">0.2 Agent 能力全景图</h2>
+
+<p>Agent 不是一个单一的技术，而是<strong>四大能力域</strong>的有机整合。就像一个人需要眼睛看（感知）、大脑想（思考）、手脚动（行动）、耳朵听反馈（观察），Agent 也需要这四个能力才能完成复杂任务。下面这张全景图展示了 Agent 的能力架构，以及每个能力对应本书的哪些章节。</p>
+
+<p>你可以把这张图当作整本书的<strong>导航地图</strong>——每学习一个章节，就回来看看它属于哪个能力域、和其他能力如何联动。Agent 的精髓不是某个单一能力的强大，而是<strong>四个能力协同运作</strong>形成的闭环。</p>
+
+<h3 class="sub-heading">四大能力域详解</h3>
+
+<style>
+.agent-panorama {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 24px 0;
+}
+
+/* 能力域卡片：用主题变量 + 半透明色系，亮/暗主题都协调 */
+.agent-domain-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 20px;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.25s cubic-bezier(0.4,0,0.2,1), box-shadow 0.25s ease, border-color 0.25s ease;
+  box-shadow: var(--shadow-sm);
+}
+.agent-domain-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 4px;
+  transition: height 0.25s ease;
+}
+.agent-domain-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgba(0,0,0,0.10);
+}
+[data-theme="dark"] .agent-domain-card:hover {
+  box-shadow: 0 12px 28px rgba(0,0,0,0.4);
+}
+.agent-domain-card:hover::before {
+  height: 6px;
+}
+
+/* 四个能力域的主题色（顶部色条 + 图标背景） */
+.domain-perceive::before { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+.domain-think::before    { background: linear-gradient(90deg, #3b82f6, #6366f1); }
+.domain-act::before      { background: linear-gradient(90deg, #ec4899, #f43f5e); }
+.domain-observe::before  { background: linear-gradient(90deg, #10b981, #14b8a6); }
+
+.domain-icon {
+  font-size: 26px;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+.domain-perceive .domain-icon { background: rgba(245, 158, 11, 0.12); }
+.domain-think .domain-icon    { background: rgba(59, 130, 246, 0.12); }
+.domain-act .domain-icon      { background: rgba(236, 72, 153, 0.12); }
+.domain-observe .domain-icon  { background: rgba(16, 185, 129, 0.12); }
+[data-theme="dark"] .domain-perceive .domain-icon { background: rgba(245, 158, 11, 0.2); }
+[data-theme="dark"] .domain-think .domain-icon    { background: rgba(59, 130, 246, 0.2); }
+[data-theme="dark"] .domain-act .domain-icon      { background: rgba(236, 72, 153, 0.2); }
+[data-theme="dark"] .domain-observe .domain-icon  { background: rgba(16, 185, 129, 0.2); }
+
+.domain-title {
+  font-size: 17px;
+  font-weight: 700;
+  margin-bottom: 8px;
+  color: var(--color-primary);
+}
+.domain-perceive .domain-title { color: #d97706; }
+.domain-think .domain-title    { color: #2563eb; }
+.domain-act .domain-title      { color: #db2777; }
+.domain-observe .domain-title  { color: #059669; }
+[data-theme="dark"] .domain-perceive .domain-title { color: #fbbf24; }
+[data-theme="dark"] .domain-think .domain-title    { color: #60a5fa; }
+[data-theme="dark"] .domain-act .domain-title      { color: #f472b6; }
+[data-theme="dark"] .domain-observe .domain-title  { color: #34d399; }
+
+.domain-desc {
+  font-size: 13.5px;
+  line-height: 1.7;
+  margin-bottom: 14px;
+  color: var(--color-text-secondary);
+}
+
+.domain-chapters {
+  font-size: 12px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  display: inline-block;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.domain-perceive .domain-chapters { background: rgba(245, 158, 11, 0.12); color: #b45309; }
+.domain-think .domain-chapters    { background: rgba(59, 130, 246, 0.12); color: #1d4ed8; }
+.domain-act .domain-chapters      { background: rgba(236, 72, 153, 0.12); color: #be185d; }
+.domain-observe .domain-chapters  { background: rgba(16, 185, 129, 0.12); color: #047857; }
+[data-theme="dark"] .domain-perceive .domain-chapters { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+[data-theme="dark"] .domain-think .domain-chapters    { background: rgba(59, 130, 246, 0.18); color: #93c5fd; }
+[data-theme="dark"] .domain-act .domain-chapters      { background: rgba(236, 72, 153, 0.18); color: #f9a8d4; }
+[data-theme="dark"] .domain-observe .domain-chapters  { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+
+/* 流程箭头：居中的装饰性连接线 */
+.agent-flow-arrow {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-tertiary);
+  padding: 10px 16px;
+  background: var(--color-bg-alt);
+  border-radius: 100px;
+  letter-spacing: 0.02em;
+}
+.agent-flow-arrow .flow-step {
+  color: var(--color-text-secondary);
+}
+.agent-flow-arrow .flow-arrow {
+  color: var(--color-accent);
+  margin: 0 6px;
+  font-weight: 700;
+}
+
+/* 中心闭环枢纽 */
+.agent-center-hub {
+  grid-column: 1 / -1;
+  text-align: center;
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.08), rgba(99, 102, 241, 0.05));
+  border: 1px solid rgba(79, 70, 229, 0.2);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+}
+[data-theme="dark"] .agent-center-hub {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.15), rgba(79, 70, 229, 0.08));
+  border-color: rgba(99, 102, 241, 0.3);
+}
+.agent-center-hub .hub-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-accent);
+  margin-bottom: 6px;
+}
+.agent-center-hub .hub-desc {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  line-height: 1.7;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+/* 移动端：单列布局 */
+@media (max-width: 640px) {
+  .agent-panorama { grid-template-columns: 1fr; }
+}
+</style>
+
+<div class="agent-panorama">
+  <div class="agent-domain-card domain-perceive">
+    <div class="domain-icon">👁️</div>
+    <div class="domain-title">感知 (Perceive)</div>
+    <div class="domain-desc">
+      Agent 的"眼睛和耳朵"——接收用户输入、环境信号、工具返回结果。感知能力决定了 Agent 能"看到"多少信息，包括多模态输入（文字、图片、语音）、上下文理解、意图识别。
+    </div>
+    <div class="domain-chapters">📖 相关章节：ch01 大模型基础 · ch04 提示词工程 · ch20 RAG 检索增强</div>
+  </div>
+
+  <div class="agent-domain-card domain-think">
+    <div class="domain-icon">🧠</div>
+    <div class="domain-title">思考 (Think)</div>
+    <div class="domain-desc">
+      Agent 的"大脑"——推理、规划、记忆检索。思考能力包括思维链推理（CoT）、任务拆解与规划（Plan & Execute）、记忆检索与整合、多路径探索（ToT）。这是 Agent 最重要的能力域。
+    </div>
+    <div class="domain-chapters">📖 相关章节：ch04 提示词工程 · ch06 记忆系统 · ch07 意图识别 · ch08 运行时 · ch09 Harness · ch14 多Agent</div>
+  </div>
+
+  <div class="agent-flow-arrow">
+    <span class="flow-step">感知</span><span class="flow-arrow">→</span>
+    <span class="flow-step">思考</span><span class="flow-arrow">→</span>
+    <span class="flow-step">行动</span><span class="flow-arrow">→</span>
+    <span class="flow-step">观察</span><span class="flow-arrow">↻</span>
+    <span class="flow-step">再思考</span>
+  </div>
+
+  <div class="agent-domain-card domain-act">
+    <div class="domain-icon">⚡</div>
+    <div class="domain-title">行动 (Act)</div>
+    <div class="domain-desc">
+      Agent 的"手脚"——工具调用、代码执行、多Agent协作。行动能力让 Agent 从"只会想"进化到"能做事"，包括 Function Calling 调用外部 API、代码生成与执行、浏览器自动化、多 Agent 协同工作。
+    </div>
+    <div class="domain-chapters">📖 相关章节：ch10 工具设计 · ch11 MCP 协议 · ch12 Skills · ch18 CLI Agent</div>
+  </div>
+
+  <div class="agent-domain-card domain-observe">
+    <div class="domain-icon">👀</div>
+    <div class="domain-title">观察 (Observe)</div>
+    <div class="domain-desc">
+      Agent 的"反馈回路"——结果评估、循环决策、自我纠错。观察能力让 Agent 判断"做得对不对"，包括工具返回结果解析、执行效果评估、反思与纠错（Reflection）、循环决策直到满意。
+    </div>
+    <div class="domain-chapters">📖 相关章节：ch06 记忆系统 · ch21 评估与可观测性 · ch22 安全防护 · ch08 运行时架构</div>
+  </div>
+
+  <div class="agent-center-hub">
+    <div class="hub-title">🔄 Agent 核心闭环：感知 → 思考 → 行动 → 观察 → 再思考</div>
+    <div class="hub-desc">
+      四大能力域不是孤立的模块，而是形成一个持续运转的闭环。Agent 接收输入（感知），分析决策（思考），执行操作（行动），评估结果（观察），然后根据观察重新调整策略（再思考）。这个循环一直运行，直到任务完成或达到终止条件。
+    </div>
+  </div>
+</div>
+
+<h3 class="sub-heading">全景架构图</h3>
+
+<!-- SVG 动画：Agent 能力全景架构 -->
+<div class="flowchart-container" id="agentPanoramaChart"></div>
+
+<script>
+setTimeout(() => {
+  FlowChart.render('agentPanoramaChart', {
+    nodes: [
+      { id: 'perceive', label: '👁️ 感知\n用户输入/环境信号\n意图识别/多模态', type: 'start' },
+      { id: 'think', label: '🧠 思考\n推理/规划/记忆检索\nCoT/Plan/ToT', type: 'process' },
+      { id: 'act', label: '⚡ 行动\n工具调用/代码执行\n多Agent协作', type: 'tool' },
+      { id: 'observe', label: '👀 观察\n结果评估/循环决策\n反思纠错', type: 'process' },
+      { id: 'done', label: '✅ 任务完成', type: 'end' },
+      { id: 'ch_input', label: 'ch01/ch02/ch20', type: 'tool' },
+      { id: 'ch_think', label: 'ch04/ch06/ch07/ch08/ch09', type: 'tool' },
+      { id: 'ch_act', label: 'ch10/ch11/ch12/ch18', type: 'tool' },
+      { id: 'ch_observe', label: 'ch06/ch21/ch22/ch08', type: 'tool' }
+    ],
+    edges: [
+      { from: 'perceive', to: 'think', label: '驱动' },
+      { from: 'think', to: 'act', label: '决策' },
+      { from: 'act', to: 'observe', label: '执行' },
+      { from: 'observe', to: 'think', label: '反馈' },
+      { from: 'think', to: 'done', label: '完成' },
+      { from: 'perceive', to: 'ch_input' },
+      { from: 'think', to: 'ch_think' },
+      { from: 'act', to: 'ch_act' },
+      { from: 'observe', to: 'ch_observe' }
+    ],
+    animate: true
+  });
+}, 400);
+</script>
+
+<div class="card">
+  <div class="card-title">🗺️ 本教程章节导航（ch00 - ch25）</div>
+  <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+    <thead>
+      <tr style="border-bottom: 2px solid var(--color-border);">
+        <th style="text-align: left; padding: 12px 8px; color: var(--color-primary);">章节</th>
+        <th style="text-align: left; padding: 12px 8px; color: var(--color-primary);">主题</th>
+        <th style="text-align: left; padding: 12px 8px; color: var(--color-primary);">所属篇</th>
+        <th style="text-align: left; padding: 12px 8px; color: var(--color-primary);">核心内容</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch00</td><td style="padding: 10px 8px;">Agent 能力全景展示</td><td style="padding: 10px 8px;"><span class="tag tag-purple">序章</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">Agent 体验 + 全景图 + 进化史 + 基础概念</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch01</td><td style="padding: 10px 8px;">大模型与 Agent 基础概念</td><td style="padding: 10px 8px;"><span class="tag tag-yellow">第一篇 基础</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">LLM 原理、Transformer、模型家族、Token 与上下文窗口</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch02</td><td style="padding: 10px 8px;">什么是 AI Agent？</td><td style="padding: 10px 8px;"><span class="tag tag-yellow">第一篇 基础</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">Agent 定义、架构组件、与 ChatBot 的区别、能力闭环</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch03</td><td style="padding: 10px 8px;">你的第一个 Agent：天气查询助手</td><td style="padding: 10px 8px;"><span class="tag tag-yellow">第一篇 基础</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">从零搭建天气 Agent，Function Calling 实战</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch04</td><td style="padding: 10px 8px;">提示词工程：与 LLM 沟通的语言</td><td style="padding: 10px 8px;"><span class="tag tag-blue">第二篇 大脑</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">三层结构、采样参数、C.L.E.A.R 原则、Jinja2 模板、PromptOps</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch04b</td><td style="padding: 10px 8px;">上下文工程：给 LLM 发送的内容</td><td style="padding: 10px 8px;"><span class="tag tag-blue">第二篇 大脑</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">五种裁剪策略、混合裁剪、消息优先级分级、Claude Code 三级压缩链</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch05</td><td style="padding: 10px 8px;">ReAct：让 Agent 学会思考</td><td style="padding: 10px 8px;"><span class="tag tag-blue">第二篇 大脑</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">ReAct 模式、ReWOO、LLM Compiler、Reflexion 反思、CoT/ToT</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch06</td><td style="padding: 10px 8px;">Agent 的记忆系统</td><td style="padding: 10px 8px;"><span class="tag tag-blue">第二篇 大脑</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">短期/长期/工作记忆、上下文压缩、Context Engineering</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch07</td><td style="padding: 10px 8px;">意图识别与决策中枢</td><td style="padding: 10px 8px;"><span class="tag tag-blue">第二篇 大脑</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">意图识别、工具路由、任务规划、Agent Loop 执行循环</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch08</td><td style="padding: 10px 8px;">Agent 运行时：Loop 引擎与沙箱</td><td style="padding: 10px 8px;"><span class="tag tag-blue">第二篇 大脑</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">Agent Loop 主循环、Runtime 五层架构、沙箱隔离、稳定性保障</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch09</td><td style="padding: 10px 8px;">Harness 工程：大脑的工程化外壳</td><td style="padding: 10px 8px;"><span class="tag tag-blue">第二篇 大脑</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">Prompt→Context→Harness 三范式、六大组件、Claude Code/Cursor/Trae 对比</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch10</td><td style="padding: 10px 8px;">Function Calling 与工具设计</td><td style="padding: 10px 8px;"><span class="tag tag-pink">第四篇 手脚</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">工具调用原理、Schema 设计、信号提取、多协议适配</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch11</td><td style="padding: 10px 8px;">MCP：工具的标准化接口</td><td style="padding: 10px 8px;"><span class="tag tag-pink">第四篇 手脚</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">MCP 协议、Stdio/SSE/Streamable HTTP、Server 开发实战</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch12</td><td style="padding: 10px 8px;">Skills：工具的组合与复用</td><td style="padding: 10px 8px;"><span class="tag tag-pink">第四篇 手脚</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">Skill 体系、L0/L1/L2 分层、沉淀机制、匹配与路由</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch13</td><td style="padding: 10px 8px;">CLI 能力：Agent 操作本地工具</td><td style="padding: 10px 8px;"><span class="tag tag-pink">第四篇 手脚</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">CLI 工具注册、NL2Shell、SSH Agent、错误自愈</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch14</td><td style="padding: 10px 8px;">多 Agent 系统架构</td><td style="padding: 10px 8px;"><span class="tag tag-blue">🧬 第五篇 神经系统</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">多Agent协作模式、A2A 协议、任务分解与编排</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch15</td><td style="padding: 10px 8px;">LangGraph 与状态机</td><td style="padding: 10px 8px;"><span class="tag tag-blue">🧬 第五篇 神经系统</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">LangGraph 状态机、Graph 编排、Checkpoint 与中断恢复</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch16</td><td style="padding: 10px 8px;">主流 Agent 框架对比</td><td style="padding: 10px 8px;"><span class="tag tag-green">第六篇 框架</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">LangChain vs LangGraph vs AutoGen vs CrewAI vs OpenAI Agents SDK</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch17</td><td style="padding: 10px 8px;">Dify、Coze 与可视化编排</td><td style="padding: 10px 8px;"><span class="tag tag-green">第六篇 框架</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">Dify/Coze/n8n 低代码平台、可视化工作流编排</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch18</td><td style="padding: 10px 8px;">CLI Agent：命令行智能助手</td><td style="padding: 10px 8px;"><span class="tag tag-orange">第七篇 实战</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">CLI Agent 完整实现、工具链集成、交互式对话</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch19</td><td style="padding: 10px 8px;">GUI Agent：浏览器自动化</td><td style="padding: 10px 8px;"><span class="tag tag-orange">第七篇 实战</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">Computer Use、浏览器操控、代码索引与 AST 检索</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch20</td><td style="padding: 10px 8px;">RAG：检索增强生成</td><td style="padding: 10px 8px;"><span class="tag tag-cyan">第三篇 Agent知识</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">Chunk→Embed→Retrieve→Rerank→Generate 全流程、GraphRAG</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch26</td><td style="padding: 10px 8px;">LLM-Wiki：项目知识文件</td><td style="padding: 10px 8px;"><span class="tag tag-cyan">第三篇 Agent知识</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">AGENTS.md/CLAUDE.md 体系、无需训练的知识注入、文件系统 vs 向量检索</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch21</td><td style="padding: 10px 8px;">Agent 评估与可观测性</td><td style="padding: 10px 8px;"><span class="tag tag-purple">第八篇 工程化</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">SWE-bench/HumanEval/AgentBench 评测、Trace 分析、EDD</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch22</td><td style="padding: 10px 8px;">Agent 安全与防护</td><td style="padding: 10px 8px;"><span class="tag tag-purple">第八篇 工程化</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">Prompt 注入攻防、红队测试、GDPR 合规、权限分级</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch23</td><td style="padding: 10px 8px;">Agent 部署与运维</td><td style="padding: 10px 8px;"><span class="tag tag-purple">第八篇 工程化</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">K8s 部署、Prometheus 监控、灰度发布、SLA 保障</td></tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);"><td style="padding: 10px 8px; font-weight: 500;">ch24</td><td style="padding: 10px 8px;">推理框架与模型服务化</td><td style="padding: 10px 8px;"><span class="tag tag-purple">第八篇 工程化</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">vLLM/TensorRT-LLM/SGLang、推理优化、模型服务化</td></tr>
+      <tr><td style="padding: 10px 8px; font-weight: 500;">ch25</td><td style="padding: 10px 8px;">2026 Agent 技术展望</td><td style="padding: 10px 8px;"><span class="tag tag-purple">终章</span></td><td style="padding: 10px 8px; color: var(--color-text-secondary);">技术趋势、Context Engineering、OpenAI Responses API、未来方向</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="quote">
+  "Agent 的精髓不是某个单一能力的强大，而是感知、思考、行动、观察四大能力协同形成的闭环。理解了闭环，就理解了 Agent。"
+</div>
+
+<!-- ===== 0.3 从 Chatbot 到 Agent：三次进化 ===== -->
+<h2 class="section-heading">0.3 从 Chatbot 到 Agent：三次进化</h2>
+
+<p>AI 和人类的交互方式经历了<strong>三次重大进化</strong>，每一次都解锁了全新的能力维度。理解这三次进化，你就能理解为什么 Agent 是当前 AI 应用最前沿的方向——它不是 ChatBot 的"升级版"，而是一个全新的物种。</p>
+
+<h3 class="sub-heading">第一代：纯聊天（ChatOnly）</h3>
+
+<style>
+.evolution-timeline {
+  position: relative;
+  margin: 24px 0;
+  padding: 0;
+}
+.evo-card {
+  border-radius: 12px;
+  padding: 20px 24px;
+  margin-bottom: 20px;
+  position: relative;
+  transition: transform 0.2s;
+}
+.evo-card:hover { transform: translateY(-2px); }
+.evo-gen1 {
+  background: linear-gradient(135deg, #f3f4f6, #e5e7eb);
+  border: 2px solid #9ca3af;
+}
+.evo-gen2 {
+  background: linear-gradient(135deg, #dbeafe, #bfdbfe);
+  border: 2px solid #3b82f6;
+}
+.evo-gen3 {
+  background: linear-gradient(135deg, #d1fae5, #a7f3d0);
+  border: 2px solid #10b981;
+}
+.evo-gen-label {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 20px;
+  display: inline-block;
+  margin-bottom: 10px;
+}
+.evo-gen1 .evo-gen-label { background: #9ca3af; color: #fff; }
+.evo-gen2 .evo-gen-label { background: #3b82f6; color: #fff; }
+.evo-gen3 .evo-gen-label { background: #10b981; color: #fff; }
+.evo-title {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.evo-gen1 .evo-title { color: #4b5563; }
+.evo-gen2 .evo-title { color: #1e40af; }
+.evo-gen3 .evo-title { color: #065f46; }
+.evo-desc {
+  font-size: 14px;
+  line-height: 1.6;
+  margin-bottom: 12px;
+}
+.evo-gen1 .evo-desc { color: #6b7280; }
+.evo-gen2 .evo-desc { color: #1e3a8a; }
+.evo-gen3 .evo-desc { color: #064e3b; }
+
+.evo-chat-demo {
+  background: rgba(255,255,255,0.6);
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 13px;
+  line-height: 1.7;
+  margin-top: 10px;
+}
+.evo-chat-demo .chat-role {
+  font-weight: 600;
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+.evo-chat-demo .chat-role-user { color: #4f46e5; }
+.evo-chat-demo .chat-role-ai { color: #6b7280; }
+.evo-chat-demo .chat-msg {
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+}
+.evo-chat-demo .chat-msg-user {
+  background: #4f46e5;
+  color: #fff;
+  margin-left: 20px;
+}
+.evo-chat-demo .chat-msg-ai {
+  background: #f3f4f6;
+  color: #374151;
+  margin-right: 20px;
+}
+</style>
+
+<div class="evolution-timeline">
+  <!-- 第一代 -->
+  <div class="evo-card evo-gen1">
+    <span class="evo-gen-label">第一代 · 2022-2023</span>
+    <div class="evo-title">💬 纯聊天（ChatOnly）—— 只能对话，不能行动</div>
+    <div class="evo-desc">
+      代表产品：AI 聊天助手 早期版本。这一代的 AI 只有一个能力——<strong>生成文本</strong>。它能和你聊天、写文章、翻译、回答问题，但所有回答都<strong>基于训练时的历史数据</strong>。它不能查实时天气、不能调用 API、不能执行代码、不能帮你订机票。<strong>它只是一个"会说话的百科全书"</strong>。
+    </div>
+    <div class="evo-desc">
+      <strong>核心限制：</strong>没有行动能力，只能"想"不能"做"。训练数据截止后，所有实时信息都是猜测。回答质量完全取决于训练数据和 Prompt 质量。
+    </div>
+    <div class="evo-chat-demo">
+      <div class="chat-msg chat-msg-user">
+        <span class="chat-role chat-role-user">👤 用户</span><br>
+        北京今天天气怎么样？
+      </div>
+      <div class="chat-msg chat-msg-ai">
+        <span class="chat-role chat-role-ai">🤖 AI 聊天助手 (早期)</span><br>
+        我无法提供实时天气信息，因为我的数据只更新到 2023 年。建议你查看天气预报网站或 App 获取北京今天的天气。<br><br>
+        ❌ <em>没有行动能力，只能建议用户自己去查</em>
+      </div>
+    </div>
+  </div>
+
+  <!-- 第二代 -->
+  <div class="evo-card evo-gen2">
+    <span class="evo-gen-label">第二代 · 2023-2024</span>
+    <div class="evo-title">🔧 +工具（Tool-Enabled）—— 能查天气、能搜网页</div>
+    <div class="evo-desc">
+      代表能力：Function Calling。这一代 AI 获得了<strong>行动能力</strong>——它可以调用外部工具了！你说"北京天气怎么样"，AI 不再说"我查不了"，而是<strong>主动调用天气 API 获取实时数据</strong>，然后基于数据回答你。它还能搜索网页、计算数学表达式、查询数据库。
+    </div>
+    <div class="evo-desc">
+      <strong>核心突破：</strong>从"只能想"进化到"能做"——Function Calling 让 AI 能输出结构化的函数调用 JSON，开发者代码执行后把结果注入回 AI 继续对话。<strong>但这一代 AI 仍是"一问一答"模式</strong>——用户问一次，AI 调一次工具，回答一次。它不能自主规划多步任务。
+    </div>
+    <div class="evo-chat-demo">
+      <div class="chat-msg chat-msg-user">
+        <span class="chat-role chat-role-user">👤 用户</span><br>
+        北京今天天气怎么样？
+      </div>
+      <div class="chat-msg chat-msg-ai">
+        <span class="chat-role chat-role-ai">🤖 Tool-Enabled AI</span><br>
+        ⚡ 调用工具：<code>get_weather(city="北京")</code><br>
+        📊 工具返回：晴，28°C，湿度 45%<br><br>
+        北京今天晴，28°C，湿度 45%，适合户外活动。<br><br>
+        ✅ <em>能调用工具获取实时数据，但仍是单步调用</em>
+      </div>
+    </div>
+  </div>
+
+  <!-- 第三代 -->
+  <div class="evo-card evo-gen3">
+    <span class="evo-gen-label">第三代 · 2024-2026</span>
+    <div class="evo-title">🤖 +循环+记忆（ReAct Agent）—— 自主规划、多步执行、持续记忆</div>
+    <div class="evo-desc">
+      代表架构：ReAct Agent。这一代 AI 获得了<strong>自主决策能力</strong>——它不再只是"用户问一次，我做一次"，而是<strong>自己规划任务、多步执行、观察结果、自动纠错</strong>。你说"帮我安排明天的北京旅行"，Agent 会自己拆解任务：查天气→查景点→查路线→查酒店→综合推荐。
+    </div>
+    <div class="evo-desc">
+      <strong>核心突破：</strong>三个关键能力叠加——①<strong>循环决策</strong>（Thought→Action→Observation 循环，不是一问一答）；②<strong>自主规划</strong>（自动拆解复杂任务为多步子任务）；③<strong>持续记忆</strong>（短期记忆保持当前任务上下文，长期记忆跨会话积累经验）。<strong>Agent 不再是"工具"，而是"助手"</strong>。
+    </div>
+    <div class="evo-chat-demo">
+      <div class="chat-msg chat-msg-user">
+        <span class="chat-role chat-role-user">👤 用户</span><br>
+        帮我安排明天去北京的旅行计划
+      </div>
+      <div class="chat-msg chat-msg-ai">
+        <span class="chat-role chat-role-ai">🤖 ReAct Agent</span><br>
+        🧠 <strong>思考：</strong>安排旅行需要查天气、景点、路线、酒店，我来逐步规划。<br><br>
+        ⚡ <strong>行动1：</strong><code>get_weather(city="北京", date="明天")</code><br>
+        👀 <strong>观察1：</strong>晴，28°C，适合出行<br><br>
+        ⚡ <strong>行动2：</strong><code>search(query="北京热门景点推荐")</code><br>
+        👀 <strong>观察2：</strong>故宫、长城、颐和园排名前三<br><br>
+        ⚡ <strong>行动3：</strong><code>search(query="故宫到长城最优路线")</code><br>
+        👀 <strong>观察3：</strong>地铁2号线→8号线，约1小时<br><br>
+        🧠 <strong>思考：</strong>综合以上信息，我来生成完整旅行计划。<br><br>
+        ✅ <em>自主规划多步任务，循环调用工具，综合分析给出完整方案</em>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">📊 三次进化能力对比</div>
+  <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+    <thead>
+      <tr style="border-bottom: 2px solid var(--color-border);">
+        <th style="text-align: left; padding: 12px 8px; color: var(--color-primary);">能力维度</th>
+        <th style="text-align: left; padding: 12px 8px; color: var(--color-primary);">第一代 💬</th>
+        <th style="text-align: left; padding: 12px 8px; color: var(--color-primary);">第二代 🔧</th>
+        <th style="text-align: left; padding: 12px 8px; color: var(--color-primary);">第三代 🤖</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500;">对话能力</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✅ 基础对话</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✅ 基础对话</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✅ 基础对话</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500;">工具调用</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">❌ 不能</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✅ 单步调用</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✅ 多步循环调用</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500;">自主规划</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">❌ 不能</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">❌ 一问一答</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✅ 自动拆解多步任务</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500;">自我纠错</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">❌ 不能</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">❌ 不能</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✅ 观察后调整策略</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500;">持续记忆</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">❌ 仅当前对话</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">❌ 仅当前对话</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✅ 短期+长期记忆</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 8px; font-weight: 500;">实时数据</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">❌ 只有训练数据</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✅ 可调用API</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✅ 多API协同调用</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- SVG 动画：三次进化递进图 -->
+<div class="flowchart-container" id="evolutionChart"></div>
+
+<script>
+setTimeout(() => {
+  FlowChart.render('evolutionChart', {
+    nodes: [
+      { id: 'gen1', label: '第一代 💬\n纯聊天\n只能对话', type: 'start' },
+      { id: 'gen2', label: '第二代 🔧\n+工具\n能调用API', type: 'process' },
+      { id: 'gen3', label: '第三代 🤖\n+循环+记忆\n自主Agent', type: 'end' },
+      { id: 'gen1_limit', label: '局限:\n无行动能力\n无实时数据\n无自我纠错', type: 'tool' },
+      { id: 'gen2_limit', label: '局限:\n一问一答\n无多步规划\n无持续记忆', type: 'tool' },
+      { id: 'gen3_full', label: '完整能力:\n感知→思考→行动→观察\n自主规划+循环纠错\n短期+长期记忆', type: 'tool' }
+    ],
+    edges: [
+      { from: 'gen1', to: 'gen2', label: '+Function Calling' },
+      { from: 'gen2', to: 'gen3', label: '+循环决策+记忆' },
+      { from: 'gen1', to: 'gen1_limit' },
+      { from: 'gen2', to: 'gen2_limit' },
+      { from: 'gen3', to: 'gen3_full' }
+    ],
+    animate: true
+  });
+}, 500);
+</script>
+
+<div class="quote">
+  "从 ChatBot 到 Agent，不是升级，是进化。第一代只会说话，第二代能动手，第三代会思考、会规划、会纠错——它不再是工具，而是助手。"
+</div>
+
+<!-- ===== 八股总结 ===== -->
+<div class="summary-box">
+  <div class="summary-title">📋 八股总结 — 面试高频考点</div>
+  
+  <div class="qa-item">
+    <div class="qa-question">Q1: Agent 和 ChatBot 的核心区别是什么？</div>
+    <div class="qa-answer">
+      <strong>ChatBot</strong>只能基于训练数据生成文本回答，无法与外部世界交互。<strong>Agent</strong>具备四大能力域——感知（接收输入）、思考（推理规划）、行动（调用工具）、观察（评估纠错），能自主决策、多步执行、自我纠错。核心区别在于<strong>行动能力和循环决策能力</strong>：ChatBot 是"一问一答"，Agent 是"感知→思考→行动→观察→再思考"的闭环。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q2: Token 是什么？为什么中英文 Token 数不同？</div>
+    <div class="qa-answer">
+      Token 是大语言模型处理文本的最小单位，由分词器（Tokenizer）根据 BPE 算法切分。中英文 Token 数不同是因为主流模型的词表以英文为核心：英文通常 1 词 ≈ 1-1.3 Token，而中文 1 字 ≈ 1.5-2 Token。这导致同样长度的中文比英文消耗更多 Token，费用也更高。实际开发中需要考虑这个差异来估算成本。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q3: System Prompt 和 User Prompt 的区别是什么？</div>
+    <div class="qa-answer">
+      <strong>System Prompt</strong> 设定模型的角色、行为规则和全局约束，在整个对话中持续生效，像一份"工作手册"。<strong>User Prompt</strong> 是用户每次具体的请求，表达"我要什么"。System Prompt 决定"怎么做"，User Prompt 决定"做什么"。在 API 调用中，它们分别对应 role="system" 和 role="user" 的消息。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q4: CoT（链式思考）如何提升推理能力？</div>
+    <div class="qa-answer">
+      CoT 通过要求模型"一步步推理"而非直接输出答案，让模型在生成最终答案前先产出中间推理步骤。这有两个好处：①<strong>扩展了推理空间</strong>——每生成一步推理就为下一步提供了更多上下文，降低了单步推理难度；②<strong>减少了错误传播</strong>——中间步骤可以自我检查，避免一步错步步错。研究表明 CoT 在数学推理上能提升 15-30% 的准确率。核心用法是在 Prompt 中加入"Let's think step by step"或"请一步步推理"。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q5: Embedding 的作用是什么？怎么计算语义相似度？</div>
+    <div class="qa-answer">
+      Embedding 将文本转换为高维向量（通常 768-3072 维），使语义相近的文本在向量空间中距离也近。它是语义搜索和 RAG 的基础。计算语义相似度最常用的是<strong>余弦相似度</strong>（衡量向量方向一致性，范围 [-1,1]，值越大越相似），此外还有欧氏距离（衡量绝对距离）和点积（同时考虑方向和大小）。在 RAG 系统中，用户问题和文档都经过 Embedding 后，用余弦相似度找到最相关的文档片段。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q6: Function Calling 的底层原理是什么？</div>
+    <div class="qa-answer">
+      Function Calling 的本质是<strong>LLM 经过训练后能输出结构化的函数调用 JSON</strong>。训练阶段，模型学习了大量"用户意图→函数调用"的样本；推理阶段，模型根据用户消息和可用工具列表，判断是否需要调用工具，如果需要则输出符合 JSON Schema 的函数名和参数。需要注意的是：<strong>LLM 只负责"决定"调用什么，不负责"执行"</strong>。执行由开发者的代码完成，结果再注入回 LLM 继续对话。strict 模式可以强制模型 100% 遵守 Schema，减少格式错误。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q7: 什么是上下文窗口？窗口满了怎么处理？</div>
+    <div class="qa-answer">
+      上下文窗口是模型一次能处理的最大 Token 数量（输入+输出）。窗口满了有四种处理策略：①<strong>截断策略</strong>——保留最新的消息，截断最早的历史；②<strong>摘要策略</strong>——用 LLM 把旧对话压缩成摘要，释放空间；③<strong>向量检索策略</strong>——将历史对话存入向量库，按需检索相关片段注入；④<strong>滑动窗口</strong>——维护固定长度的对话窗口，旧消息自动移出。Agent 系统通常组合使用摘要 + 向量检索。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q8: 从 ChatBot 到 Agent 经历了哪三次进化？</div>
+    <div class="qa-answer">
+      三次进化：①<strong>第一代纯聊天</strong>（2022-2023，AI 聊天助手 早期）——只能对话，所有回答基于训练数据，无法获取实时信息；②<strong>第二代+工具</strong>（2023-2024，Function Calling）——能调用外部 API 获取实时数据，但仍是一问一答模式；③<strong>第三代+循环+记忆</strong>（2024-2026，ReAct Agent）——自主规划多步任务、循环调用工具、自我纠错、持续记忆。每次进化都解锁了全新的能力维度。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q9: Self-Consistency 的原理是什么？</div>
+    <div class="qa-answer">
+      Self-Consistency（自一致性）是对 CoT 的增强：对同一个问题用 CoT 生成多个推理路径（通过设置 temperature > 0 多次采样），然后对所有答案进行多数投票（Majority Voting），选择出现次数最多的答案作为最终结果。原理是：正确的推理路径更可能收敛到同一个答案，而错误路径更可能发散。代价是需要多次 LLM 调用，成本是单次 CoT 的 N 倍（N 为采样次数，通常 5-10 次），适用于有确定答案的推理任务。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q10: 主流 Embedding 模型有哪些？怎么选型？</div>
+    <div class="qa-answer">
+      主流模型包括：OpenAI 的 text-embedding-3-small/large（通用性好、API 方便）、智源的 bge-large-zh/bge-m3（开源、中文优秀、长文本支持）、text2vec-base-chinese（轻量中文专用）、Cohere embed-v3（企业级）。选型考虑三个维度：①<strong>语言</strong>——中文场景优先 bge 系列；②<strong>成本</strong>——开源模型免费但需自建服务，闭源按 Token 付费；③<strong>精度</strong>——维度越高精度越好但存储和计算成本也越高。一般推荐 bge-m3 做起步。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q11: ReAct 能不能处理 CoT 处理不了的任务？</div>
+    <div class="qa-answer">
+      能。CoT 只能做"纯推理"，无法与外部世界交互——如果问题需要实时数据（如天气、股价）或外部计算（如精确数学运算），CoT 就无能为力了。ReAct 在 CoT 的推理链中插入了"行动"环节，允许 LLM 调用工具获取信息或执行操作，然后将工具返回的结果作为新的"观察"继续推理。这使得 ReAct 能处理需要工具辅助的复杂任务，如"北京明天会下雨吗"（需要调用天气 API）。但 ReAct 的代价是 Token 消耗更多、延迟更高、实现更复杂。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q12: 深度学习 vs Agent 的区别？Agent 比纯 LLM 多了什么？</div>
+    <div class="qa-answer">
+      <strong>深度学习</strong>是训练模型的方法学（神经网络、反向传播），解决"模型怎么学"的问题。<strong>LLM</strong>是深度学习的产物，解决"语言理解和生成"的问题。<strong>Agent</strong>是基于 LLM 的应用架构，解决"如何使用 LLM 完成复杂任务"的问题。Agent 比纯 LLM 多了四个核心模块：①<strong>记忆系统</strong>（短期+长期，跨会话上下文）；②<strong>规划能力</strong>（任务拆解、多步执行）；③<strong>工具调用</strong>（Function Calling，与外部世界交互）；④<strong>反思机制</strong>（自我纠错、持续优化）。纯 LLM 是"大脑"，Agent 是"大脑+手脚+记忆"。
+    </div>
+  </div>
+</div>
+
+
+<!-- ===== 0.4 能力矩阵与学习路径 ===== -->
+<h2 class="section-heading">0.4 能力矩阵与学习路径</h2>
+
+<p>AI Agent 涉及的技术栈非常广——从 LLM 原理到 Prompt 工程，从 Function Calling 到 MCP 协议，从 RAG 到多 Agent 协作。不同角色的学习重点不同，本节提供<strong>能力矩阵</strong>和<strong>学习路径</strong>帮你高效入门。</p>
+
+<h3 class="sub-heading">0.4.1 角色能力矩阵</h3>
+
+<div class="card">
+  <div class="card-title">🎯 不同角色的学习重点</div>
+  <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+    <thead>
+      <tr style="border-bottom: 2px solid var(--color-border);">
+        <th style="text-align: left; padding: 10px 6px; color: var(--color-primary);">角色</th>
+        <th style="text-align: left; padding: 10px 6px; color: var(--color-primary);">必须掌握</th>
+        <th style="text-align: left; padding: 10px 6px; color: var(--color-primary);">建议了解</th>
+        <th style="text-align: left; padding: 10px 6px; color: var(--color-primary);">可选深入</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 6px;"><strong>应用开发者</strong></td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch01-02 LLM基础、ch03 Agent架构、ch06 工具调用、ch08 Skills</td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch07 MCP、ch13 Dify/Coze、ch16 RAG</td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch12 框架对比、ch19 部署</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 6px;"><strong>平台工程师</strong></td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch05 记忆系统、ch09 工具调用、ch22 部署、ch23 推理框架</td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch07 MCP、ch18 安全、ch22 Harness</td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch21 运行时沙箱、ch14 CLI Agent</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 6px;"><strong>架构师</strong></td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch04 推理引擎、ch06 决策中枢、ch07 运行时、ch08 Harness、ch13 多Agent、ch15 框架对比</td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch17 评估、ch18 安全、ch19 部署</td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch11 LangGraph、ch21 运行时</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 6px;"><strong>AI 产品经理</strong></td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch01-02 LLM基础、ch02 Agent概念、ch13 Dify/Coze</td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch16 RAG、ch17 评估、ch22 Harness</td>
+        <td style="padding: 10px 6px; color: var(--color-text-secondary);">ch09 CLI、ch15 GUI Agent</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 class="sub-heading">0.4.2 四周学习路径</h3>
+
+<div class="card">
+  <div class="card-title">📅 28 天 Agent 开发入门路线</div>
+  <div style="padding: 12px 0;">
+
+    <div style="padding: 12px; border-left: 3px solid var(--color-success); margin-bottom: 12px;">
+      <strong style="color: var(--color-success);">第 1 周：基础概念（ch00-ch04）</strong>
+      <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0;">
+        Day 1-2：阅读 ch00-ch01，理解 LLM 基本原理（Token、上下文窗口、温度）<br>
+        Day 3-4：阅读 ch02-ch03，理解 Agent = LLM + 工具 + 循环，动手跑天气 Agent<br>
+        Day 5-7：阅读 ch04，理解 ReAct 模式（推理+行动循环），完成 ReAct 练习
+      </p>
+    </div>
+
+    <div style="padding: 12px; border-left: 3px solid var(--color-info); margin-bottom: 12px;">
+      <strong style="color: var(--color-info);">第 2 周：核心能力（ch05-ch08）</strong>
+      <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0;">
+        Day 8-10：阅读 ch05-ch06，理解记忆系统和工具调用，实现带记忆的 Agent<br>
+        Day 11-12：阅读 ch07，理解 MCP 协议，跑通 MCP Server 示例<br>
+        Day 13-14：阅读 ch08，理解 Skills 体系，定义自己的 Skill
+      </p>
+    </div>
+
+    <div style="padding: 12px; border-left: 3px solid var(--color-warning); margin-bottom: 12px;">
+      <strong style="color: var(--color-warning);">第 3 周：进阶实战（ch09-ch16）</strong>
+      <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0;">
+        Day 15-17：阅读 ch09-ch10，理解 CLI Agent 和多 Agent 协作<br>
+        Day 18-19：阅读 ch11-ch12，对比 LangChain/LangGraph/AutoGen/CrewAI<br>
+        Day 20-21：阅读 ch13-ch16，尝试 Dify/Coze 低代码平台，理解框架对比
+      </p>
+    </div>
+
+    <div style="padding: 12px; border-left: 3px solid var(--color-error);">
+      <strong style="color: var(--color-error);">第 4 周：工程化（ch17-ch23）</strong>
+      <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0;">
+        Day 22-23：阅读 ch17-ch18，掌握 Agent 评估方法和安全防护<br>
+        Day 24-25：阅读 ch19-ch20，学习 Agent 部署和 RAG 知识管理<br>
+        Day 26-28：阅读 ch21-ch24，理解评估、安全、运行时和推理框架
+      </p>
+    </div>
+
+  </div>
+</div>
+
+<!-- ===== 课后考试 ===== -->
+<div id="quizArea"></div>
+
+<script>
+var ch00Questions = [
+  {
+    type: 'single',
+    question: '关于 Agent 和 ChatBot 的区别，以下哪个说法最准确？',
+    options: [
+      'Agent 就是更聪明的 ChatBot，本质上是一样的',
+      'ChatBot 只能对话，Agent 能自主感知、思考、行动、观察，形成闭环',
+      'Agent 不需要 LLM，完全靠规则引擎运行',
+      'ChatBot 比 Agent 更适合处理复杂任务'
+    ],
+    answer: [1],
+    explanation: 'Agent 和 ChatBot 的核心区别在于能力域：ChatBot 只有对话能力，Agent 有感知、思考、行动、观察四大能力域，形成自主闭环。Agent 不是"更聪明的ChatBot"，而是全新的应用架构。'
+  },
+  {
+    type: 'single',
+    question: '关于 Token 的说法，以下哪个是正确的？',
+    options: [
+      'Token 等于一个英文字母或一个中文字',
+      'Token 是大语言模型处理文本的最小单位，由分词器自动切分',
+      '不同模型的 Token 切分规则完全相同',
+      '中文比英文的 Token 利用率更高（每 Token 承载更多语义）'
+    ],
+    answer: [1],
+    explanation: 'Token 是 LLM 处理文本的最小单位，由 Tokenizer 根据 BPE 算法切分。不同模型词表不同，切分规则不同。中文每字约 1.5-2 Token，英文每词约 1-1.3 Token，所以中文 Token 利用率反而更低。'
+  },
+  {
+    type: 'single',
+    question: '在 Function Calling 中，LLM 的角色是什么？',
+    options: [
+      'LLM 直接执行函数并返回结果',
+      'LLM 负责决定调用哪个函数和传什么参数，实际执行由开发者代码完成',
+      'LLM 负责定义函数的 Schema 和参数类型',
+      'LLM 只做意图识别，函数选择由规则引擎决定'
+    ],
+    answer: [1],
+    explanation: 'Function Calling 中 LLM 只负责"决定"调用什么函数、传什么参数（输出结构化 JSON），实际执行由开发者代码完成。LLM 不执行任何函数，这保证了安全性和可控性。'
+  },
+  {
+    type: 'single',
+    question: '以下哪种 Prompt 技巧最适合"帮我分析这篇 100 页财报的关键风险"这类任务？',
+    options: [
+      '角色扮演（Role Prompting）',
+      '思维链（Chain-of-Thought）',
+      '少样本（Few-Shot Prompting）',
+      '自一致性（Self-Consistency）'
+    ],
+    answer: [1],
+    explanation: '分析财报关键风险需要多步推理（阅读→提取→分析→总结），CoT 要求模型一步步推理，适合这种需要中间推理步骤的复杂任务。角色扮演提升专业度但不含推理引导，Few-Shot 适合格式约束，Self-Consistency 成本过高。'
+  },
+  {
+    type: 'single',
+    question: '关于上下文窗口，以下说法正确的是？',
+    options: [
+      '上下文窗口越大，模型推理能力越强',
+      '上下文窗口只计算输入 Token，不计算输出 Token',
+      '上下文窗口是模型一次能处理的最大 Token 数（输入+输出），超过需要截断或摘要',
+      '所有模型的上下文窗口大小都是 128K'
+    ],
+    answer: [2],
+    explanation: '上下文窗口 = 输入 Token + 输出 Token 的总和上限。超过时需要截断、摘要或向量检索。窗口大小不影响推理能力，只影响能处理多长的文本。不同模型窗口不同：AI-4o 128K，Claude 200K，Gemini 1M。'
+  },
+  {
+    type: 'single',
+    question: '在向量相似度计算中，余弦相似度的值域是？',
+    options: [
+      '[0, 1]',
+      '[-1, 1]',
+      '[0, +∞)',
+      '(-∞, +∞)'
+    ],
+    answer: [1],
+    explanation: '余弦相似度衡量向量方向一致性，值域为 [-1, 1]。1 表示方向完全相同（语义最相似），0 表示正交（无关），-1 表示方向相反。欧氏距离的值域是 [0, +∞)。'
+  },
+  {
+    type: 'single',
+    question: '从 ChatBot 到 Agent 的三次进化中，第二代（+工具）的核心突破是什么？',
+    options: [
+      '获得了自主规划多步任务的能力',
+      '获得了 Function Calling 能力，能调用外部 API 获取实时数据',
+      '获得了持续记忆能力，能跨会话保持上下文',
+      '获得了自我纠错能力，能观察结果并调整策略'
+    ],
+    answer: [1],
+    explanation: '第二代的核心突破是 Function Calling——从"只能想"进化到"能做"，AI 能调用外部 API 获取实时数据。但第二代仍是一问一答模式，自主规划、持续记忆、自我纠错是第三代 Agent 才有的能力。'
+  },
+  {
+    type: 'multiple',
+    question: '以下哪些是 Token 优化的有效策略？（多选）',
+    options: [
+      '压缩 Prompt，用精炼指令替代冗长描述',
+      '要求模型只输出关键信息，减少输出 Token',
+      '使用 Prompt Caching 缓存相同输入的结果',
+      '始终选择最大参数量的模型以减少 Token 消耗'
+    ],
+    answer: [0, 1, 2],
+    explanation: 'Token 优化策略包括：压缩输入 Prompt、缩短输出长度、使用缓存复用。选择更大参数量的模型不会减少 Token 消耗，反而可能增加成本。模型选择应根据任务需要，不是越大越好。'
+  },
+  {
+    type: 'multiple',
+    question: 'Agent 的四大能力域包括哪些？（多选）',
+    options: [
+      '感知（Perceive）——接收用户输入和环境信号',
+      '思考（Think）——推理、规划、记忆检索',
+      '行动（Act）——工具调用、代码执行、多Agent协作',
+      '观察（Observe）——结果评估、循环决策、自我纠错'
+    ],
+    answer: [0, 1, 2, 3],
+    explanation: 'Agent 的四大能力域是感知、思考、行动、观察，它们形成一个持续运转的闭环。感知→思考→行动→观察→再思考，循环直到任务完成。'
+  },
+  {
+    type: 'multiple',
+    question: '关于 ReAct 框架，以下哪些说法是正确的？（多选）',
+    options: [
+      'ReAct 的核心循环是 Thought → Action → Observation',
+      'ReAct 能调用外部工具，这是它与 CoT 的关键区别',
+      'ReAct 不需要任何 Prompt 模板，模型自动就能使用',
+      'ReAct 可能陷入无限循环，需要设置最大迭代次数'
+    ],
+    answer: [0, 1, 3],
+    explanation: 'ReAct 核心循环是 Thought（推理）→ Action（行动）→ Observation（观察），通过调用外部工具扩展了 CoT 的能力。ReAct 需要 Prompt 模板引导模型按格式输出，不是自动的。可能陷入循环，需要 max_iterations 限制。'
+  },
+  {
+    type: 'multiple',
+    question: '以下哪些属于开源大语言模型？（多选）',
+    options: [
+      'Meta Llama 3.1',
+      'OpenAI AI-4o',
+      'DeepSeek-V3',
+      '阿里云 Qwen 2.5'
+    ],
+    answer: [0, 2, 3],
+    explanation: 'Llama 3.1（Meta）、DeepSeek-V3（深度求索）、Qwen 2.5（阿里云）都是开源模型，可以下载权重私有部署。AI-4o 是 OpenAI 的闭源模型，只能通过 API 调用。'
+  },
+  {
+    type: 'multiple',
+    question: '关于 Embedding 和向量检索，以下哪些说法是正确的？（多选）',
+    options: [
+      'Embedding 将文本转换为高维向量，语义相近的文本向量距离近',
+      '稠密向量适合语义相似性搜索，稀疏向量适合精确关键词匹配',
+      'Embedding 维度越高越好，精度一定更高',
+      'RAG 系统中，用户问题和文档都需要经过 Embedding 才能进行语义检索'
+    ],
+    answer: [0, 1, 3],
+    explanation: 'Embedding 将文本转为向量用于语义检索，稠密向量适合语义搜索，稀疏向量（如 BM25）适合关键词匹配。RAG 中问题和文档都需要 Embedding。维度不是越高越好——维度高精度可能更好，但存储和计算成本也更高，需要权衡。'
+  },
+  {
+    type: 'multiple',
+    question: '以下哪些是 Agent 相比纯 LLM 多出的核心能力？（多选）',
+    options: [
+      '记忆系统（短期+长期记忆，跨会话上下文保持）',
+      '规划能力（将复杂任务拆解为可执行子任务）',
+      '更大的模型参数量（Agent 一定用更大的模型）',
+      '工具调用（通过 Function Calling 与外部世界交互）'
+    ],
+    answer: [0, 1, 3],
+    explanation: 'Agent 比纯 LLM 多了：记忆系统、规划能力、工具调用。Agent 不一定用更大的模型——可以用任何 LLM 作为"大脑"，关键是架构设计（记忆+规划+工具+反思），不是模型大小。'
+  }
+];
+
+setTimeout(() => {
+  Quiz.render('quizArea', ch00Questions);
+}, 500);
+</script>

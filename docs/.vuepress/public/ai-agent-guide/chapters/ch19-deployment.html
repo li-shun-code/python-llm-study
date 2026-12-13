@@ -1,0 +1,1466 @@
+<!-- 第26章：Agent 部署与运维 -->
+<h1 class="chapter-title">第26章 Agent 部署与运维</h1>
+<p class="chapter-subtitle">从 Demo 到生产——部署、监控、灰度、CI/CD 全流程</p>
+
+<!-- ===== 23.1 Demo vs 生产 ===== -->
+<h2 class="section-heading">26.1 Demo 能跑 ≠ 生产能用</h2>
+
+<p>在 Jupyter Notebook 里跑通一个 Agent Demo 只需要 30 分钟。但把它放到生产环境，面对真实用户、真实流量、真实故障，需要解决完全不同的问题。</p>
+
+<p>这个鸿沟比想象中大得多。Demo 阶段的 Agent 跑在开发者的笔记本上：一个用户、一次请求、出错就重来。生产环境的 Agent 则要同时面对几百个并发会话，每个会话可能持续几十轮工具调用，任何一轮 LLM API 抖动、超时或限流都会传导到用户体验。更棘手的是，Agent 的"故障"往往是<strong>软性</strong>的——服务没挂，但回答质量下降了、步数失控了、Token 费用暴涨了。传统 Web 服务的"进程存活 = 健康"判断在 Agent 上完全不成立。</p>
+
+<p>从 Demo 到生产，本质上是补上六块短板：<strong>并发能力</strong>（从单进程到多实例负载均衡）、<strong>故障韧性</strong>（从崩溃重启到重试/降级/熔断）、<strong>可观测性</strong>（从 print 调试到全链路 Trace）、<strong>发布安全</strong>（从停机更新到灰度发布）、<strong>成本控制</strong>（从不管不顾到预算告警）、<strong>安全合规</strong>（从 Key 硬编码到密钥托管）。下面这张对照表概括了两者的差距：</p>
+
+<div class="compare-grid">
+  <div class="card">
+    <div class="card-title">🧪 Demo 级 Agent</div>
+    <ul style="font-size: 13px; color: var(--color-text-secondary); padding-left: 18px; line-height: 2;">
+      <li>单进程、单用户、无并发</li>
+      <li>API Key 硬编码在代码里</li>
+      <li>没有日志，出了问题靠 print</li>
+      <li>LLM 报错就直接崩溃</li>
+      <li>无限流、无重试、无超时</li>
+      <li>更新代码需要停机</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="card-title">🏭 生产级 Agent</div>
+    <ul style="font-size: 13px; color: var(--color-text-secondary); padding-left: 18px; line-height: 2;">
+      <li>多实例、负载均衡、高可用</li>
+      <li>密钥管理（Vault / KMS）</li>
+      <li>全链路日志 + 可观测性</li>
+      <li>优雅降级 + 自动重试 + 超时控制</li>
+      <li>限流 + 熔断 + 步数控制</li>
+      <li>蓝绿部署 / 灰度发布 / 滚动更新</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ===== 23.2 部署架构 ===== -->
+<h2 class="section-heading">26.2 生产级 Agent 部署架构</h2>
+
+<p>生产级 Agent 不是"一个会调 LLM 的 Web 服务"那么简单。它需要把<strong>不稳定的 LLM 调用</strong>和<strong>稳定的业务服务</strong>解耦，用一层代理（Proxy）来吸收 LLM 侧的抖动。这样无论底层模型是 OpenAI、Anthropic 还是国产模型，业务层都不需要感知。</p>
+
+<p>下面这套五层架构经过大量生产验证，核心设计原则是：<strong>无状态、可替换、可观测</strong>。无状态意味着 Agent Service 不保存会话，会话上下文放在 Redis，这样任何实例都能处理任何请求，配合负载均衡实现水平扩展。可替换意味着 LLM Proxy 屏蔽了具体模型，换模型只需改 Proxy 配置。可观测意味着每一层都埋点，Trace ID 贯穿全链路。</p>
+
+<div class="card">
+  <div class="card-title">🏗️ 推荐架构：API Gateway + Agent Service + LLM Proxy</div>
+  <div style="display: grid; grid-template-columns: 1fr; gap: 12px; font-size: 13px;">
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-info); display: flex; align-items: center; gap: 12px;">
+      <span style="font-size: 24px;">🌐</span>
+      <div>
+        <strong style="color: var(--color-info);">API Gateway (Nginx / Kong)</strong>
+        <p style="color: var(--color-text-secondary); margin: 2px 0 0;">SSL 终止、限流、认证、请求路由</p>
+      </div>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-accent); display: flex; align-items: center; gap: 12px;">
+      <span style="font-size: 24px;">🤖</span>
+      <div>
+        <strong style="color: var(--color-accent);">Agent Service (多实例)</strong>
+        <p style="color: var(--color-text-secondary); margin: 2px 0 0;">Python/Java 服务，处理 Agent 逻辑，无状态可水平扩展</p>
+      </div>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-warning); display: flex; align-items: center; gap: 12px;">
+      <span style="font-size: 24px;">🔗</span>
+      <div>
+        <strong style="color: var(--color-warning);">LLM Proxy (自建网关)</strong>
+        <p style="color: var(--color-text-secondary); margin: 2px 0 0;">多模型路由、Key 轮换、缓存、降级、成本统计</p>
+      </div>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-success); display: flex; align-items: center; gap: 12px;">
+      <span style="font-size: 24px;">💾</span>
+      <div>
+        <strong style="color: var(--color-success);">数据层</strong>
+        <p style="color: var(--color-text-secondary); margin: 2px 0 0;">Redis（会话/缓存）+ PostgreSQL（持久化）+ 向量数据库（RAG）</p>
+      </div>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-error); display: flex; align-items: center; gap: 12px;">
+      <span style="font-size: 24px;">📊</span>
+      <div>
+        <strong style="color: var(--color-error);">监控层</strong>
+        <p style="color: var(--color-text-secondary); margin: 2px 0 0;">Prometheus（指标）+ Grafana（大屏）+ LangSmith/Langfuse（Trace）</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h3 class="sub-heading">Dockerfile 模板</h3>
+
+<div class="code-block">
+<span class="code-label">Dockerfile</span>
+<pre>FROM python:3.11-slim
+
+# 时区
+ENV TZ=Asia/Shanghai
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
+
+# 安装依赖
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# 复制代码
+COPY . .
+
+# 健康检查
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
+  CMD curl -f http://localhost:8080/health || exit 1
+
+# 启动
+EXPOSE 8080
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "4", \
+     "--timeout", "120", "--access-logfile", "-", "app:app"]</pre>
+</div>
+
+<h3 class="sub-heading">Docker Compose 部署</h3>
+
+<div class="code-block">
+<span class="code-label">docker-compose.yml</span>
+<pre>version: '3.8'
+
+services:
+  agent-app:
+    build: .
+    container_name: agent-app
+    restart: on-failure:3       # 最多重启 3 次
+    ports:
+      - "8080:8080"
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - DB_URL=postgresql://user:pass@postgres:5432/agent
+      - LLM_API_KEY=${LLM_API_KEY}   # 从 .env 读取
+      - ENV=production
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '2.0'
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: agent
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: pass
+    healthcheck:
+      test: ["CMD", "pg_isready"]</pre>
+</div>
+
+<!-- ===== 23.3 CI/CD ===== -->
+<h2 class="section-heading">26.3 CI/CD：持续集成与持续部署</h2>
+
+<p>Agent 的 CI/CD 与传统软件不同，需要额外关注<strong>Prompt 版本管理</strong>和<strong>评估回归</strong>。</p>
+
+<p>传统软件的变更主要体现在代码上，代码变了行为才变，所以单元测试 + 集成测试就能守住质量底线。但 Agent 的行为由<strong>代码 + Prompt + 模型版本</strong>三者共同决定——你可能一行代码没改，只是优化了一句 System Prompt，或者上游模型悄悄升级了小版本，Agent 的回答质量就可能退化。而单元测试断言的是确定性输出，对 Agent 的非确定性文本输出几乎无能为力。</p>
+
+<p>因此 Agent 的 CI/CD 流水线必须在"单元测试"和"部署"之间插入一个关键环节：<strong>评估回归（Evaluation-Driven Deployment, EDD）</strong>。做法是维护一个覆盖核心场景的评估数据集（几十到几百条带标准答案的用例），每次提交都跑一遍，用 LLM-as-Judge 或规则打分。分数低于阈值（如 0.85）就阻断发布。这把"Prompt 改动"提升到了和"代码改动"同等的严肃级别。同时，Prompt 应该像代码一样进版本库、做 Diff 审查，而不是散落在工程师的本地文件里。</p>
+
+<div class="flowchart-container" id="cicdPipeline"></div>
+
+<script>
+setTimeout(() => {
+  const container = document.getElementById('cicdPipeline');
+  if (!container) return;
+  container.innerHTML = `
+    <div style="display: flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: wrap; padding: 20px 0;">
+      <div style="padding: 12px 16px; border: 2px solid var(--color-info); border-radius: 10px; background: var(--color-surface); text-align: center; min-width: 100px;">
+        <div style="font-size: 24px;">📝</div>
+        <strong style="font-size: 12px; color: var(--color-info);">代码提交</strong>
+      </div>
+      <span style="font-size: 16px; color: var(--color-accent);">→</span>
+      <div style="padding: 12px 16px; border: 2px solid var(--color-accent); border-radius: 10px; background: var(--color-surface); text-align: center; min-width: 100px;">
+        <div style="font-size: 24px;">🧪</div>
+        <strong style="font-size: 12px; color: var(--color-accent);">单元测试</strong>
+      </div>
+      <span style="font-size: 16px; color: var(--color-accent);">→</span>
+      <div style="padding: 12px 16px; border: 2px solid var(--color-warning); border-radius: 10px; background: var(--color-surface); text-align: center; min-width: 100px;">
+        <div style="font-size: 24px;">📊</div>
+        <strong style="font-size: 12px; color: var(--color-warning);">评估回归</strong>
+      </div>
+      <span style="font-size: 16px; color: var(--color-accent);">→</span>
+      <div style="padding: 12px 16px; border: 2px solid var(--color-success); border-radius: 10px; background: var(--color-surface); text-align: center; min-width: 100px;">
+        <div style="font-size: 24px;">🐳</div>
+        <strong style="font-size: 12px; color: var(--color-success);">构建镜像</strong>
+      </div>
+      <span style="font-size: 16px; color: var(--color-accent);">→</span>
+      <div style="padding: 12px 16px; border: 2px solid var(--color-error); border-radius: 10px; background: var(--color-surface); text-align: center; min-width: 100px;">
+        <div style="font-size: 24px;">🚀</div>
+        <strong style="font-size: 12px; color: var(--color-error);">灰度发布</strong>
+      </div>
+      <span style="font-size: 16px; color: var(--color-accent);">→</span>
+      <div style="padding: 12px 16px; border: 2px solid var(--color-info); border-radius: 10px; background: var(--color-surface); text-align: center; min-width: 100px;">
+        <div style="font-size: 24px;">📈</div>
+        <strong style="font-size: 12px; color: var(--color-info);">全量上线</strong>
+      </div>
+    </div>
+  `;
+}, 100);
+</script>
+
+<div class="card" style="border-left: 3px solid var(--color-accent);">
+  <div class="card-title">🔑 Agent CI/CD 的特殊环节：评估回归</div>
+  <p style="font-size: 13px; color: var(--color-text-secondary);">传统 CI 只跑单元测试（assert x == y）。Agent CI 需要额外跑<strong>评估数据集</strong>（EDD），确保 Prompt 修改没有导致回答质量下降。如果评估分数低于阈值，CI 自动阻止发布。</p>
+</div>
+
+<div class="code-block">
+<span class="code-label">.github/workflows/agent-ci.yml</span>
+<pre>name: Agent CI/CD
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      # 1. 单元测试
+      - name: Run Unit Tests
+        run: |
+          pip install -r requirements.txt
+          pytest tests/ --cov=app --cov-report=xml
+      
+      # 2. Agent 评估回归（关键！）
+      - name: Run Evaluation Regression
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          python -m eval.run_eval \
+            --dataset eval/datasets/prod.json \
+            --threshold 0.85 \
+            --report eval/report.json
+          # 如果评估分数 < 0.85，CI 失败，阻止发布
+      
+      # 3. 构建 Docker 镜像
+      - name: Build Docker Image
+        run: |
+          docker build -t my-agent:${{ github.sha }} .
+          docker tag my-agent:${{ github.sha }} my-agent:latest
+      
+      # 4. 灰度部署（10% 流量）
+      - name: Deploy Canary
+        run: |
+          ./scripts/deploy.sh --canary --image my-agent:${{ github.sha }}
+      
+      # 5. 等待观察 5 分钟
+      - name: Canary Observation
+        run: sleep 300
+      
+      # 6. 检查灰度指标，决定全量 or 回滚
+      - name: Promote or Rollback
+        run: |
+          METRICS=$(./scripts/check_canary.sh)
+          if [ "$METRICS" = "healthy" ]; then
+            ./scripts/deploy.sh --full --image my-agent:${{ github.sha }}
+          else
+            ./scripts/rollback.sh
+            exit 1
+          fi</pre>
+</div>
+
+<!-- ===== 23.4 灰度发布 ===== -->
+<h2 class="section-heading">26.4 灰度发布策略</h2>
+
+<p>Agent 的输出有随机性，新版本可能有未知问题。灰度发布让你<strong>先给一小部分用户用新版本</strong>，观察指标正常后再全量。</p>
+
+<p>为什么 Agent 尤其需要灰度？因为它的缺陷很难在测试环境穷尽。一个修改过的 Prompt 在 100 条测试用例上表现完美，但面对线上千奇百怪的真实输入，可能会触发意想不到的失败模式：步数失控、工具调用参数错误、或是陷入某个推理死胡同。如果直接全量发布，所有用户同时受影响；而灰度发布把"爆炸半径"控制在 5-10% 的用户内，配合快速回滚，把损失降到最低。</p>
+
+<p>对 Agent 来说，灰度观察的指标除了常规的错误率和延迟，还必须包括 <strong>Agent 特有指标</strong>：任务成功率、平均步数、Token 消耗均值、以及抽样的回答质量评分。只有这些指标都不劣于旧版本，才值得放量。下面四种策略覆盖了从轻量到严格的灰度需求：</p>
+
+<div class="comparison-table">
+  <table>
+    <thead>
+      <tr>
+        <th style="text-align: left;">策略</th>
+        <th style="text-align: left;">方式</th>
+        <th style="text-align: left;">适合场景</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>蓝绿部署</strong></td><td>两套环境，一键切换</td><td>快速回滚、停机时间零</td></tr>
+      <tr><td><strong>金丝雀发布</strong></td><td>新版先承接 5%-10% 流量</td><td>Agent 版本升级</td></tr>
+      <tr><td><strong>A/B 测试</strong></td><td>按用户分组，对比指标</td><td>Prompt 效果对比</td></tr>
+      <tr><td><strong>影子发布</strong></td><td>新版处理真实请求但不返回结果</td><td>验证新 Agent 无副作用</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 class="sub-heading">金丝雀发布实现</h3>
+
+<div class="code-block">
+<span class="code-label">Nginx · 金丝雀路由</span>
+<pre># 10% 流量到新版本，90% 到旧版本
+upstream agent_v1 {
+    server agent-v1:8080;
+}
+
+upstream agent_v2 {
+    server agent-v2:8080;
+}
+
+# 按用户 ID 哈希分配，同一用户始终命中同一版本
+split_clients "${remote_addr}${http_user_id}" $agent_backend {
+    10%  agent_v2;      # 10% 用户走新版本
+    *    agent_v1;      # 90% 用户走旧版本
+}
+
+server {
+    listen 80;
+    
+    location /api/agent {
+        proxy_pass http://$agent_backend;
+        proxy_set_header X-Canary $agent_backend;
+        add_header X-Agent-Version $agent_backend;
+    }
+    
+    # 紧急回滚：把 10% 改成 0%
+}</pre>
+</div>
+
+<!-- ===== 23.5 监控告警 ===== -->
+<h2 class="section-heading">26.5 监控与告警体系</h2>
+
+<p>生产环境必须做到<strong>5 分钟发现、5 分钟定位、5 分钟恢复</strong>。没有监控的 Agent 就像闭眼开车。</p>
+
+<p>Agent 监控比传统服务复杂，因为故障是多层次的：进程可能活着但回答全错（质量故障）、延迟正常但 Token 消耗暴涨（成本故障）、成功率 100% 但用户疯狂点踩（体验故障）。所以监控不能只盯着 CPU 和 HTTP 状态码，必须下沉到 Agent 的业务语义层。</p>
+
+<p>实践中要回答三个问题：<strong>服务是否可用</strong>（系统层/应用层）、<strong>Agent 是否聪明</strong>（Agent 层成功率与质量）、<strong>账单是否失控</strong>（LLM 层成本）。每一层都要设定明确的告警阈值并配好通知渠道，阈值太松会漏报、太紧会告警疲劳，通常按历史数据的 P95 上浮 20% 来定。下面这张表给出五层监控的具体指标和工具选型：</p>
+
+<div class="comparison-table">
+  <table>
+    <thead>
+      <tr>
+        <th style="text-align: left;">监控层</th>
+        <th style="text-align: left;">指标</th>
+        <th style="text-align: left;">工具</th>
+        <th style="text-align: left;">告警阈值</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>系统层</strong></td><td>CPU/内存/磁盘/网络</td><td>Prometheus + Node Exporter</td><td>CPU > 80%</td></tr>
+      <tr><td><strong>应用层</strong></td><td>QPS/延迟/错误率</td><td>Prometheus + Grafana</td><td>P99 > 10s</td></tr>
+      <tr><td><strong>Agent层</strong></td><td>成功率/步数/Token消耗</td><td>LangSmith / Langfuse</td><td>成功率 < 85%</td></tr>
+      <tr><td><strong>LLM层</strong></td><td>API延迟/配额/费用</td><td>自定义 LLM Proxy</td><td>费用 > 预算 80%</td></tr>
+      <tr><td><strong>业务层</strong></td><td>用户满意度/投诉率</td><td>反馈系统</td><td>差评率 > 5%</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>from prometheus_client import Counter, Histogram, Gauge
+
+# Agent 指标定义
+agent_requests = Counter(
+    'agent_requests_total', 
+    'Total agent requests',
+    ['chapter', 'status']  # 标签：章节、状态(success/fail)
+)
+
+agent_latency = Histogram(
+    'agent_latency_seconds',
+    'Agent response latency',
+    ['chapter'],
+    buckets=[0.5, 1, 2, 5, 10, 30, 60, 120]  # 延迟分桶
+)
+
+agent_tokens = Counter(
+    'agent_tokens_total',
+    'Total tokens consumed',
+    ['model', 'type']  # 模型、类型(input/output)
+)
+
+agent_steps = Histogram(
+    'agent_steps_count',
+    'Number of steps per request',
+    buckets=[1, 3, 5, 10, 15, 20]
+)
+
+# 在 Agent 执行流程中埋点
+def handle_request(user_input, chapter):
+    start = time.time()
+    try:
+        result = agent.invoke(user_input)
+        agent_requests.labels(chapter=chapter, status='success').inc()
+        return result
+    except Exception as e:
+        agent_requests.labels(chapter=chapter, status='fail').inc()
+        raise
+    finally:
+        agent_latency.labels(chapter=chapter).observe(time.time() - start)</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>import { Counter, Histogram, register } from 'prom-client';
+
+// Agent 指标定义
+const agentRequests = new Counter({
+  name: 'agent_requests_total',
+  help: 'Total agent requests',
+  labelNames: ['chapter', 'status'],
+});
+
+const agentLatency = new Histogram({
+  name: 'agent_latency_seconds',
+  help: 'Agent response latency',
+  labelNames: ['chapter'],
+  buckets: [0.5, 1, 2, 5, 10, 30, 60, 120],
+});
+
+const agentTokens = new Counter({
+  name: 'agent_tokens_total',
+  help: 'Total tokens consumed',
+  labelNames: ['model', 'type'],
+});
+
+const agentSteps = new Histogram({
+  name: 'agent_steps_count',
+  help: 'Number of steps per request',
+  buckets: [1, 3, 5, 10, 15, 20],
+});
+
+// 在 Agent 执行流程中埋点
+async function handleRequest(userInput: string, chapter: string) {
+  const start = Date.now();
+  try {
+    const result = await agent.invoke(userInput);
+    agentRequests.labels({ chapter, status: 'success' }).inc();
+    return result;
+  } catch (e) {
+    agentRequests.labels({ chapter, status: 'fail' }).inc();
+    throw e;
+  } finally {
+    agentLatency.labels({ chapter }).observe((Date.now() - start) / 1000);
+  }
+}</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+    "time"
+    "github.com/prometheus/client_golang/prometheus"
+    "github.com/prometheus/client_golang/prometheus/promauto"
+)
+
+// Agent 指标定义
+var (
+    agentRequests = promauto.NewCounterVec(prometheus.CounterOpts{
+        Name: "agent_requests_total",
+        Help: "Total agent requests",
+    }, []string{"chapter", "status"})
+
+    agentLatency = promauto.NewHistogramVec(prometheus.HistogramOpts{
+        Name:    "agent_latency_seconds",
+        Help:    "Agent response latency",
+        Buckets: []float64{0.5, 1, 2, 5, 10, 30, 60, 120},
+    }, []string{"chapter"})
+
+    agentTokens = promauto.NewCounterVec(prometheus.CounterOpts{
+        Name: "agent_tokens_total",
+        Help: "Total tokens consumed",
+    }, []string{"model", "type"})
+
+    agentSteps = promauto.NewHistogram(prometheus.HistogramOpts{
+        Name:    "agent_steps_count",
+        Help:    "Number of steps per request",
+        Buckets: []float64{1, 3, 5, 10, 15, 20},
+    })
+)
+
+// 在 Agent 执行流程中埋点
+func handleRequest(userInput, chapter string) (interface{}, error) {
+    start := time.Now()
+    result, err := agent.Invoke(userInput)
+    if err != nil {
+        agentRequests.WithLabelValues(chapter, "fail").Inc()
+        return nil, err
+    }
+    agentRequests.WithLabelValues(chapter, "success").Inc()
+    agentLatency.WithLabelValues(chapter).Observe(time.Since(start).Seconds())
+    return result, nil
+}</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import io.prometheus.client.*;
+import java.time.Instant;
+import java.time.Duration;
+
+public class AgentMetrics {
+
+    // Agent 指标定义
+    static final Counter agentRequests = Counter.build()
+        .name("agent_requests_total")
+        .help("Total agent requests")
+        .labelNames("chapter", "status")
+        .register();
+
+    static final Histogram agentLatency = Histogram.build()
+        .name("agent_latency_seconds")
+        .help("Agent response latency")
+        .labelNames("chapter")
+        .buckets(0.5, 1, 2, 5, 10, 30, 60, 120)
+        .register();
+
+    static final Counter agentTokens = Counter.build()
+        .name("agent_tokens_total")
+        .help("Total tokens consumed")
+        .labelNames("model", "type")
+        .register();
+
+    static final Histogram agentSteps = Histogram.build()
+        .name("agent_steps_count")
+        .help("Number of steps per request")
+        .buckets(1, 3, 5, 10, 15, 20)
+        .register();
+
+    // 在 Agent 执行流程中埋点
+    public Object handleRequest(String userInput, String chapter) {
+        long start = System.currentTimeMillis();
+        try {
+            Object result = agent.invoke(userInput);
+            agentRequests.labels(chapter, "success").inc();
+            return result;
+        } catch (Exception e) {
+            agentRequests.labels(chapter, "fail").inc();
+            throw e;
+        } finally {
+            double elapsed = (System.currentTimeMillis() - start) / 1000.0;
+            agentLatency.labels(chapter).observe(elapsed);
+        }
+    }
+}</pre></div>
+</div>
+
+<!-- ===== 23.6 成本优化 ===== -->
+<h2 class="section-heading">26.6 成本优化策略</h2>
+
+<p>Agent 的最大成本是 <strong>LLM API 调用费用</strong>。一个不加优化的 Agent，月账单可能从 $100 飙到 $10,000。</p>
+
+<div class="card">
+  <div class="card-title">💰 五大成本优化策略</div>
+  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 13px;">
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-success);">
+      <strong style="color: var(--color-success);">1. 模型分级路由</strong>
+      <p style="color: var(--color-text-secondary); margin: 4px 0 0;">简单问题用 mini 模型（$0.15/M），复杂问题才用旗舰模型（$5/M）。80% 问题用 mini 解决，成本降 5-10 倍。</p>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-info);">
+      <strong style="color: var(--color-info);">2. 语义缓存</strong>
+      <p style="color: var(--color-text-secondary); margin: 4px 0 0;">用向量相似度判断"是否问过类似问题"，命中缓存直接返回，不再调用 LLM。命中率 20-40%。</p>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-warning);">
+      <strong style="color: var(--color-warning);">3. Prompt 压缩</strong>
+      <p style="color: var(--color-text-secondary); margin: 4px 0 0;">精简 System Prompt，去掉不必要的示例和说明。每省 1000 Token = 每次省 $0.01-0.05。</p>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-accent);">
+      <strong style="color: var(--color-accent);">4. 步数控制</strong>
+      <p style="color: var(--color-text-secondary); margin: 4px 0 0;">限制 Agent 最大步数（如 10 步），避免无限循环烧 Token。每多一步 = 一次完整 LLM 调用。</p>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-error);">
+      <strong style="color: var(--color-error);">5. 批量处理</strong>
+      <p style="color: var(--color-text-secondary); margin: 4px 0 0;">多个独立任务合并为一次 LLM 调用（batch）。OpenAI Batch API 半价，适合非实时场景。</p>
+    </div>
+  </div>
+</div>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>def route_model(query: str, has_tools: bool) -> str:
+    """根据问题复杂度选择模型"""
+    
+    # 简单问答 → mini 模型（便宜 30 倍）
+    if not has_tools and len(query) < 100:
+        return "ai-4o-mini"
+    
+    # 需要工具调用 → 标准模型
+    if has_tools and not is_complex_task(query):
+        return "ai-4o"
+    
+    # 复杂推理 → 旗舰模型
+    return "claude-3.5-sonnet"
+
+# 成本对比（每百万 Token）：
+# ai-4o-mini:  $0.15  ← 80% 请求用这个
+# ai-4o:       $2.50  ← 15% 请求用这个
+# claude-3.5:   $3.00  ← 5% 请求用这个
+# 
+# 不分级：100% 用 ai-4o = $2.50/M
+# 分级后：80%×$0.15 + 15%×$2.50 + 5%×$3.00 = $0.57/M
+# 节省 77%！</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>function routeModel(query: string, hasTools: boolean): string {
+  /** 根据问题复杂度选择模型 */
+
+  // 简单问答 → mini 模型（便宜 30 倍）
+  if (!hasTools && query.length < 100) {
+    return 'ai-4o-mini';
+  }
+
+  // 需要工具调用 → 标准模型
+  if (hasTools && !isComplexTask(query)) {
+    return 'ai-4o';
+  }
+
+  // 复杂推理 → 旗舰模型
+  return 'claude-3.5-sonnet';
+}
+
+// 成本对比（每百万 Token）：
+// ai-4o-mini:  $0.15  ← 80% 请求用这个
+// ai-4o:       $2.50  ← 15% 请求用这个
+// claude-3.5:   $3.00  ← 5% 请求用这个
+//
+// 不分级：100% 用 ai-4o = $2.50/M
+// 分级后：80%×$0.15 + 15%×$2.50 + 5%×$3.00 = $0.57/M
+// 节省 77%！</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+    "fmt"
+)
+
+// RouteModel 根据问题复杂度选择模型
+func RouteModel(query string, hasTools bool) string {
+    // 简单问答 → mini 模型（便宜 30 倍）
+    if !hasTools && len(query) < 100 {
+        return "ai-4o-mini"
+    }
+
+    // 需要工具调用 → 标准模型
+    if hasTools && !isComplexTask(query) {
+        return "ai-4o"
+    }
+
+    // 复杂推理 → 旗舰模型
+    return "claude-3.5-sonnet"
+}
+
+// 成本对比（每百万 Token）：
+// ai-4o-mini:  $0.15  ← 80% 请求用这个
+// ai-4o:       $2.50  ← 15% 请求用这个
+// claude-3.5:   $3.00  ← 5% 请求用这个
+//
+// 不分级：100% 用 ai-4o = $2.50/M
+// 分级后：80%×$0.15 + 15%×$2.50 + 5%×$3.00 = $0.57/M
+// 节省 77%！
+func main() {
+    model := RouteModel("你好", false)
+    fmt.Println(model) // ai-4o-mini
+}</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>public class ModelRouter {
+
+    /** 根据问题复杂度选择模型 */
+    public static String routeModel(String query, boolean hasTools) {
+        // 简单问答 → mini 模型（便宜 30 倍）
+        if (!hasTools && query.length() &lt; 100) {
+            return "ai-4o-mini";
+        }
+
+        // 需要工具调用 → 标准模型
+        if (hasTools && !isComplexTask(query)) {
+            return "ai-4o";
+        }
+
+        // 复杂推理 → 旗舰模型
+        return "claude-3.5-sonnet";
+    }
+
+    // 成本对比（每百万 Token）：
+    // ai-4o-mini:  $0.15  ← 80% 请求用这个
+    // ai-4o:       $2.50  ← 15% 请求用这个
+    // claude-3.5:   $3.00  ← 5% 请求用这个
+    //
+    // 不分级：100% 用 ai-4o = $2.50/M
+    // 分级后：80%×$0.15 + 15%×$2.50 + 5%×$3.00 = $0.57/M
+    // 节省 77%！
+}</pre></div>
+</div>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>import numpy as np
+
+class SemanticCache:
+    """基于向量相似度的缓存"""
+    
+    def __init__(self, threshold=0.95):
+        self.cache = {}  # {query_vector: response}
+        self.threshold = threshold  # 相似度阈值
+    
+    def get(self, query: str) -> str | None:
+        query_vec = embeddings.embed_query(query)
+        
+        for cached_vec, response in self.cache.items():
+            similarity = cosine_similarity(query_vec, cached_vec)
+            if similarity > self.threshold:
+                return response  # 缓存命中
+        
+        return None  # 未命中
+    
+    def set(self, query: str, response: str):
+        vec = embeddings.embed_query(query)
+        self.cache[vec] = response
+
+# 使用
+cache = SemanticCache(threshold=0.95)
+
+def chat(query):
+    # 先查缓存
+    cached = cache.get(query)
+    if cached:
+        return cached  # 命中，不调用 LLM
+    
+    # 未命中，调用 LLM
+    response = llm.invoke(query)
+    cache.set(query, response)
+    return response</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>import { OpenAIEmbeddings } from '@langchain/openai';
+
+/** 基于向量相似度的缓存 */
+class SemanticCache {
+  private cache: Map&lt;number[], string&gt; = new Map();
+  private threshold: number;
+  private embeddings: OpenAIEmbeddings;
+
+  constructor(threshold = 0.95, embeddings: OpenAIEmbeddings) {
+    this.threshold = threshold;
+    this.embeddings = embeddings;
+  }
+
+  async get(query: string): Promise&lt;string | null&gt; {
+    const queryVec = await this.embeddings.embedQuery(query);
+
+    for (const [cachedVec, response] of this.cache.entries()) {
+      const similarity = cosineSimilarity(queryVec, cachedVec);
+      if (similarity > this.threshold) {
+        return response; // 缓存命中
+      }
+    }
+
+    return null; // 未命中
+  }
+
+  async set(query: string, response: string): Promise&lt;void&gt; {
+    const vec = await this.embeddings.embedQuery(query);
+    this.cache.set(vec, response);
+  }
+}
+
+function cosineSimilarity(a: number[], b: number[]): number {
+  let dot = 0, normA = 0, normB = 0;
+  for (let i = 0; i &lt; a.length; i++) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+// 使用
+const cache = new SemanticCache(0.95, embeddings);
+
+async function chat(query: string): Promise&lt;string&gt; {
+  // 先查缓存
+  const cached = await cache.get(query);
+  if (cached) {
+    return cached; // 命中，不调用 LLM
+  }
+
+  // 未命中，调用 LLM
+  const response = await llm.invoke(query);
+  await cache.set(query, response);
+  return response;
+}</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+    "math"
+)
+
+// SemanticCache 基于向量相似度的缓存
+type SemanticCache struct {
+    cache     map[[128]float32]string
+    threshold float64
+    embeddings EmbeddingsClient
+}
+
+func NewSemanticCache(threshold float64, emb EmbeddingsClient) *SemanticCache {
+    return &SemanticCache{
+        cache:     make(map[[128]float32]string),
+        threshold: threshold,
+        embeddings: emb,
+    }
+}
+
+// Get 查询缓存
+func (c *SemanticCache) Get(query string) (string, bool) {
+    queryVec := c.embeddings.EmbedQuery(query)
+
+    for cachedVec, response := range c.cache {
+        sim := cosineSimilarity(queryVec, cachedVec[:])
+        if sim > c.threshold {
+            return response, true // 缓存命中
+        }
+    }
+    return "", false // 未命中
+}
+
+// Set 设置缓存
+func (c *SemanticCache) Set(query, response string) {
+    vec := c.embeddings.EmbedQuery(query)
+    var arr [128]float32
+    copy(arr[:], vec)
+    c.cache[arr] = response
+}
+
+func cosineSimilarity(a, b []float32) float64 {
+    var dot, normA, normB float64
+    for i := range a {
+        dot += float64(a[i] * b[i])
+        normA += float64(a[i] * a[i])
+        normB += float64(b[i] * b[i])
+    }
+    return dot / (math.Sqrt(normA) * math.Sqrt(normB))
+}</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+
+public class SemanticCache {
+    /** 基于向量相似度的缓存 */
+    private Map&lt;List&lt;Float&gt;, String&gt; cache = new HashMap&lt;&gt;();
+    private double threshold;
+    private EmbeddingsClient embeddings;
+
+    public SemanticCache(double threshold, EmbeddingsClient embeddings) {
+        this.threshold = threshold;
+        this.embeddings = embeddings;
+    }
+
+    /** 查询缓存 */
+    public Optional&lt;String&gt; get(String query) {
+        List&lt;Float&gt; queryVec = embeddings.embedQuery(query);
+
+        for (Map.Entry&lt;List&lt;Float&gt;, String&gt; entry : cache.entrySet()) {
+            double similarity = cosineSimilarity(queryVec, entry.getKey());
+            if (similarity > threshold) {
+                return Optional.of(entry.getValue()); // 缓存命中
+            }
+        }
+        return Optional.empty(); // 未命中
+    }
+
+    /** 设置缓存 */
+    public void set(String query, String response) {
+        List&lt;Float&gt; vec = embeddings.embedQuery(query);
+        cache.put(vec, response);
+    }
+
+    private double cosineSimilarity(List&lt;Float&gt; a, List&lt;Float&gt; b) {
+        double dot = 0, normA = 0, normB = 0;
+        for (int i = 0; i &lt; a.size(); i++) {
+            dot += a.get(i) * b.get(i);
+            normA += a.get(i) * a.get(i);
+            normB += b.get(i) * b.get(i);
+        }
+        return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+    }
+}</pre></div>
+</div>
+
+<!-- ===== 八股总结 ===== -->
+<div class="summary-box">
+  <div class="summary-title">📋 八股总结 — 面试高频考点</div>
+  
+  <div class="qa-item">
+    <div class="qa-question">Q1: Demo 级 Agent 和生产级 Agent 的区别是什么？</div>
+    <div class="qa-answer">
+      Demo 关注功能跑通：单进程、无并发、无监控、无重试。生产级关注可靠运行：多实例高可用、限流熔断、全链路监控、优雅降级、灰度发布、成本控制。<strong>面试关键</strong>：能说出 Demo 的 5 个缺陷和对应的生产级解决方案（密钥管理、日志监控、错误重试、超时控制、资源限制）。
+    </div>
+  </div>
+  
+  <div class="qa-item">
+    <div class="qa-question">Q2: Agent 的 CI/CD 和传统软件有什么不同？</div>
+    <div class="qa-answer">
+      最大的区别是<strong>评估回归</strong>。传统 CI 跑单元测试（assert），Agent CI 额外要跑评估数据集（EDD），确保 Prompt 修改没有导致回答质量下降。如果评估分数低于阈值（如 0.85），CI 自动阻止发布。这是因为 Agent 输出有随机性，代码逻辑没变但 Prompt 变了可能导致行为退化。
+    </div>
+  </div>
+  
+  <div class="qa-item">
+    <div class="qa-question">Q3: 什么是金丝雀发布？Agent 为什么需要它？</div>
+    <div class="qa-answer">
+      金丝雀发布：新版本先承接 5-10% 流量，观察指标正常后再全量。Agent 需要它因为：① LLM 输出有随机性，测试集无法覆盖所有情况；② Prompt 微调可能有副作用；③ 新工具可能有未知的失败模式。金丝雀发布让问题影响范围最小化，发现问题可以快速回滚。
+    </div>
+  </div>
+  
+  <div class="qa-item">
+    <div class="qa-question">Q4: Agent 的监控体系应该包含哪些层面？</div>
+    <div class="qa-answer">
+      五层监控：① <strong>系统层</strong>（CPU/内存/磁盘）；② <strong>应用层</strong>（QPS/延迟/错误率）；③ <strong>Agent层</strong>（成功率/步数/Token消耗，用 LangSmith/Langfuse）；④ <strong>LLM层</strong>（API延迟/配额/费用）；⑤ <strong>业务层</strong>（用户满意度/投诉率）。每层设定告警阈值，实现 5 分钟发现-定位-恢复。
+    </div>
+  </div>
+  
+  <div class="qa-item">
+    <div class="qa-question">Q5: 如何优化 Agent 的 LLM API 成本？</div>
+    <div class="qa-answer">
+      ① <strong>模型分级路由</strong>：80% 简单问题用 mini 模型（$0.15/M），复杂问题才用旗舰模型，成本降 5-10 倍；② <strong>语义缓存</strong>：相似问题命中缓存直接返回，命中率 20-40%；③ <strong>Prompt 压缩</strong>：精简 System Prompt；④ <strong>步数控制</strong>：限制最大步数防止烧 Token；⑤ <strong>批量处理</strong>：非实时任务用 Batch API（半价）。
+    </div>
+  </div>
+</div>
+
+
+<!-- ===== 23.7 Kubernetes 部署：企业级容器编排 ===== -->
+<h2 class="section-heading">26.7 Kubernetes 部署：企业级容器编排</h2>
+
+<p>当 Agent 服务从单机 Docker 走向多实例、多环境时，Kubernetes（K8s）成为企业级部署的标配。K8s 提供了<strong>自动扩缩容、自愈、滚动更新、服务发现</strong>等生产级能力，是 Agent 从"能跑"到"能扛流量"的关键基础设施。</p>
+
+<h3 class="sub-heading">26.7.1 Agent 的 K8s 部署模板</h3>
+
+<div class="multi-lang">
+<div class="lang-tabs">
+<button class="lang-tab active" data-lang="yaml">YAML</button>
+<button class="lang-tab" data-lang="python">Python (kubectl)</button>
+</div>
+<div class="lang-pane active" data-lang="yaml">
+<pre><code class="language-yaml"># agent-deployment.yaml — Agent 服务部署
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-agent-service
+  namespace: production
+  labels:
+    app: ai-agent
+    tier: backend
+spec:
+  replicas: 3                    # 3 副本保证高可用
+  selector:
+    matchLabels:
+      app: ai-agent
+  strategy:
+    type: RollingUpdate          # 滚动更新
+    rollingUpdate:
+      maxSurge: 1                # 滚动更新时最多多出 1 个 Pod
+      maxUnavailable: 0          # 滚动更新时不允许减少可用 Pod
+  template:
+    metadata:
+      labels:
+        app: ai-agent
+    spec:
+      containers:
+      - name: agent
+        image: registry.cn-beijing.aliyuncs.com/myorg/ai-agent:v1.2.0
+        ports:
+        - containerPort: 8080
+        env:
+        - name: LLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: llm-secrets
+              key: api-key
+        - name: REDIS_URL
+          value: "redis://redis-cluster:6379"
+        - name: MAX_CONCURRENT_AGENTS
+          value: "50"
+        resources:
+          requests:              # 资源请求（调度依据）
+            cpu: "500m"
+            memory: "1Gi"
+          limits:                # 资源上限（防失控）
+            cpu: "2000m"
+            memory: "4Gi"
+        livenessProbe:           # 存活探针：挂了自动重启
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:          # 就绪探针：没准备好不接流量
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5
+---
+# HPA — 自动扩缩容
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ai-agent-hpa
+  namespace: production
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ai-agent-service
+  minReplicas: 3
+  maxReplicas: 20               # 最多扩到 20 个 Pod
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70   # CPU 超 70% 自动扩容
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80</code></pre>
+</div>
+<div class="lang-pane" data-lang="python">
+<pre><code class="language-python"># Python 部署脚本 — 通过 kubectl 管理 Agent 集群
+import subprocess
+import yaml
+
+def deploy_agent_cluster():
+    """一键部署 Agent 集群到 K8s"""
+    # 1. 应用部署配置
+    subprocess.run([
+        "kubectl", "apply", "-f", "agent-deployment.yaml"
+    ], check=True)
+    
+    # 2. 等待 Pod 就绪
+    subprocess.run([
+        "kubectl", "rollout", "status",
+        "deployment/ai-agent-service",
+        "-n", "production",
+        "--timeout=300s"
+    ], check=True)
+    
+    # 3. 验证服务可用
+    result = subprocess.run([
+        "kubectl", "get", "pods", "-n", "production",
+        "-l", "app=ai-agent",
+        "-o", "jsonpath={.items[*].status.phase}"
+    ], capture_output=True, text=True)
+    
+    phases = result.stdout.split()
+    ready_count = sum(1 for p in phases if p == "Running")
+    print(f"✅ {ready_count}/{len(phases)} Pods Running")
+    
+    if ready_count < 3:
+        raise Exception("❌ 可用 Pod 不足 3 个，部署失败")
+    
+    print("🎉 Agent 集群部署完成！")
+
+deploy_agent_cluster()
+# 输出：
+# deployment.apps/ai-agent-service created
+# horizontalpodautoscaler.autoscaling/ai-agent-hpa created
+# ✅ 3/3 Pods Running
+# 🎉 Agent 集群部署完成！</code></pre>
+</div>
+</div>
+
+<h3 class="sub-heading">26.7.2 Agent 专属 K8s 配置要点</h3>
+
+<div class="compare-panel">
+<div class="compare-left">
+<h4>❌ 普通Web服务的K8s配置</h4>
+<div class="compare-item">▸ 固定 2 副本，无需弹性扩缩</div>
+<div class="compare-item">▸ 请求/响应毫秒级，无长连接</div>
+<div class="compare-item">▸ CPU 密集型，内存固定</div>
+<div class="compare-item">▸ 健康检查：HTTP 200 即可</div>
+<div class="compare-item">▸ 无状态，Pod 可随意重启</div>
+</div>
+<div class="compare-right">
+<h4>✅ Agent 服务的K8s配置</h4>
+<div class="compare-item">▸ HPA 弹性扩缩（Agent 调用耗时不确定）</div>
+<div class="compare-item">▸ SSE 长连接，需要 sticky session</div>
+<div class="compare-item">▸ 内存波动大（上下文 + 记忆检索）</div>
+<div class="compare-item">▸ 就绪探针需检查 LLM API 连通性</div>
+<div class="compare-item">▸ 有状态（会话上下文），需 graceful shutdown</div>
+</div>
+</div>
+
+<div class="info-box">
+<strong>Agent 优雅关闭（Graceful Shutdown）</strong>：K8s 删除 Pod 时默认给 30 秒宽限期。但 Agent 可能正在执行一个 5 分钟的工具调用。解决方案：① 设置 <code>terminationGracePeriodSeconds: 300</code>（5分钟）；② 在 <code>preStop</code> 钩子中通知 Agent "正在关闭，请完成当前任务"；③ 配合就绪探针摘除流量，新请求不再进来。
+</div>
+
+<h3 class="sub-heading">26.7.3 Prometheus + Grafana 监控体系</h3>
+
+<p>Prometheus 负责指标采集，Grafana 负责可视化，二者组合是云原生监控的事实标准。下面这张架构图展示了 Agent 服务的完整监控数据流：</p>
+
+<div class="card">
+  <div class="card-title">📊 Agent 监控体系架构</div>
+  <svg width="100%" viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg" style="margin-top:12px;">
+    <defs>
+      <marker id="ah2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L6,3 L0,6 Z" fill="#94a3b8"/>
+      </marker>
+    </defs>
+    <!-- Agent 服务 -->
+    <rect x="20" y="110" width="130" height="90" rx="10" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/>
+    <text x="85" y="140" text-anchor="middle" font-size="13" fill="#4338ca" font-weight="bold">Agent 服务</text>
+    <text x="85" y="160" text-anchor="middle" font-size="11" fill="#64748b">多实例(K8s)</text>
+    <text x="85" y="178" text-anchor="middle" font-size="11" fill="#64748b">/metrics 端点</text>
+    <!-- Prometheus -->
+    <rect x="230" y="40" width="130" height="70" rx="10" fill="#fff7ed" stroke="#f97316" stroke-width="1.5"/>
+    <text x="295" y="68" text-anchor="middle" font-size="13" fill="#c2410c" font-weight="bold">Prometheus</text>
+    <text x="295" y="88" text-anchor="middle" font-size="11" fill="#64748b">定时拉取指标</text>
+    <!-- Grafana -->
+    <rect x="230" y="140" width="130" height="70" rx="10" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5"/>
+    <text x="295" y="168" text-anchor="middle" font-size="13" fill="#15803d" font-weight="bold">Grafana</text>
+    <text x="295" y="188" text-anchor="middle" font-size="11" fill="#64748b">可视化大屏</text>
+    <!-- Langfuse -->
+    <rect x="230" y="230" width="130" height="60" rx="10" fill="#ecfeff" stroke="#06b6d4" stroke-width="1.5"/>
+    <text x="295" y="252" text-anchor="middle" font-size="13" fill="#0e7490" font-weight="bold">Langfuse/LangSmith</text>
+    <text x="295" y="272" text-anchor="middle" font-size="11" fill="#64748b">Agent Trace</text>
+    <!-- 告警 -->
+    <rect x="450" y="40" width="120" height="70" rx="10" fill="#fef2f2" stroke="#ef4444" stroke-width="1.5"/>
+    <text x="510" y="68" text-anchor="middle" font-size="13" fill="#b91c1c" font-weight="bold">Alertmanager</text>
+    <text x="510" y="88" text-anchor="middle" font-size="11" fill="#64748b">阈值告警</text>
+    <!-- 通知 -->
+    <rect x="450" y="150" width="120" height="60" rx="10" fill="#faf5ff" stroke="#a855f7" stroke-width="1.5"/>
+    <text x="510" y="174" text-anchor="middle" font-size="13" fill="#7e22ce" font-weight="bold">通知渠道</text>
+    <text x="510" y="194" text-anchor="middle" font-size="11" fill="#64748b">飞书/钉钉/邮件</text>
+    <!-- 箭头 -->
+    <line x1="150" y1="130" x2="230" y2="80" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah2)"/>
+    <line x1="150" y1="170" x2="230" y2="180" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah2)"/>
+    <line x1="150" y1="195" x2="230" y2="255" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah2)"/>
+    <line x1="360" y1="75" x2="450" y2="75" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah2)"/>
+    <line x1="510" y1="110" x2="510" y2="150" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah2)"/>
+    <!-- 说明 -->
+    <text x="360" y="20" text-anchor="middle" font-size="11" fill="#94a3b8">指标采集 → 可视化 → 阈值告警 → 通知，Trace 走独立的 Agent 观测链路</text>
+  </svg>
+</div>
+
+<p>Agent 服务需要暴露以下自定义指标：</p>
+
+<div class="multi-lang">
+<div class="lang-tabs">
+<button class="lang-tab active" data-lang="python">Python</button>
+<button class="lang-tab" data-lang="typescript">TypeScript</button>
+</div>
+<div class="lang-pane active" data-lang="python">
+<pre><code class="language-python"># agent_metrics.py — Agent 自定义 Prometheus 指标
+from prometheus_client import Counter, Histogram, Gauge, generate_latest
+
+# === Agent 核心指标 ===
+
+# 1. Agent 执行总次数（按状态分）
+agent_requests = Counter(
+    'agent_requests_total',
+    'Total agent requests',
+    ['status', 'agent_type']  # status: success/fail/timeout
+)
+
+# 2. Agent 执行耗时分布
+agent_duration = Histogram(
+    'agent_duration_seconds',
+    'Agent execution duration',
+    ['agent_type'],
+    buckets=[0.5, 1, 2, 5, 10, 30, 60, 120, 300]  # 秒
+)
+
+# 3. 当前活跃 Agent 数量
+active_agents = Gauge(
+    'active_agents',
+    'Currently running agents'
+)
+
+# 4. LLM API 调用次数与耗时
+llm_api_calls = Counter(
+    'llm_api_calls_total',
+    'LLM API calls',
+    ['provider', 'model', 'status']
+)
+
+# 5. Token 消耗总量
+token_consumption = Counter(
+    'agent_tokens_total',
+    'Token consumption',
+    ['type', 'model']  # type: input/output
+)
+
+# 6. 工具调用次数（按工具名分）
+tool_calls = Counter(
+    'agent_tool_calls_total',
+    'Tool calls by agent',
+    ['tool_name', 'status']
+)
+
+# === 使用示例 ===
+import time
+
+def run_agent(task):
+    active_agents.inc()  # 活跃数 +1
+    start = time.time()
+    try:
+        result = execute_agent(task)
+        agent_requests.labels(status='success', agent_type=task.type).inc()
+        agent_duration.labels(agent_type=task.type).observe(time.time() - start)
+        return result
+    except TimeoutError:
+        agent_requests.labels(status='timeout', agent_type=task.type).inc()
+        raise
+    except Exception as e:
+        agent_requests.labels(status='fail', agent_type=task.type).inc()
+        raise
+    finally:
+        active_agents.dec()  # 活跃数 -1</code></pre>
+</div>
+<div class="lang-pane" data-lang="typescript">
+<pre><code class="language-typescript">// agent-metrics.ts — Prometheus client for Node.js
+import { Counter, Histogram, Gauge, register } from 'prom-client';
+
+// Agent 核心指标定义
+const agentRequests = new Counter({
+  name: 'agent_requests_total',
+  help: 'Total agent requests',
+  labelNames: ['status', 'agent_type'] as const,
+});
+
+const agentDuration = new Histogram({
+  name: 'agent_duration_seconds',
+  help: 'Agent execution duration',
+  labelNames: ['agent_type'] as const,
+  buckets: [0.5, 1, 2, 5, 10, 30, 60, 120, 300],
+});
+
+const activeAgents = new Gauge({
+  name: 'active_agents',
+  help: 'Currently running agents',
+});
+
+const tokenConsumption = new Counter({
+  name: 'agent_tokens_total',
+  help: 'Token consumption',
+  labelNames: ['type', 'model'] as const,
+});
+
+// 中间件：自动记录 Agent 执行指标
+export function withMetrics<T extends (...args: any[]) => Promise<any>>(
+  fn: T,
+  agentType: string
+): T {
+  return (async (...args: Parameters<T>) => {
+    activeAgents.inc();
+    const start = Date.now();
+    try {
+      const result = await fn(...args);
+      agentRequests.inc({ status: 'success', agent_type: agentType });
+      return result;
+    } catch (err) {
+      agentRequests.inc({ 
+        status: err instanceof TimeoutError ? 'timeout' : 'fail', 
+        agent_type: agentType 
+      });
+      throw err;
+    } finally {
+      agentDuration.observe({ agent_type: agentType }, (Date.now() - start) / 1000);
+      activeAgents.dec();
+    }
+  }) as T;
+}</code></pre>
+</div>
+</div>
+
+<p>对应的 Grafana 告警规则：</p>
+
+<pre><code class="language-yaml"># alerting-rules.yml — Prometheus 告警规则
+groups:
+- name: agent-alerts
+  rules:
+  # Agent 成功率低于 95%
+  - alert: AgentHighErrorRate
+    expr: |
+      sum(rate(agent_requests_total{status="fail"}[5m])) /
+      sum(rate(agent_requests_total[5m])) > 0.05
+    for: 5m
+    labels:
+      severity: critical
+    annotations:
+      summary: "Agent 错误率超过 5%"
+      description: "最近 5 分钟 Agent 失败率: {{ $value | humanizePercentage }}"
+  
+  # Agent P95 响应时间超过 30 秒
+  - alert: AgentSlowResponse
+    expr: |
+      histogram_quantile(0.95, 
+        sum(rate(agent_duration_seconds_bucket[5m])) by (le)
+      ) > 30
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Agent P95 响应时间超过 30 秒"
+  
+  # Token 消耗速率异常（可能是死循环）
+  - alert: TokenConsumptionSpike
+    expr: |
+      rate(agent_tokens_total[5m]) > 100000
+    for: 5m
+    labels:
+      severity: critical
+    annotations:
+      summary: "Token 消耗速率异常，可能存在 Agent 死循环"</code></pre>
+
+<h3 class="sub-heading">26.7.4 SLA 保障体系</h3>
+
+<p>企业级 Agent 服务需要明确的 SLA（Service Level Agreement）承诺。Agent 的 SLA 与传统 Web 服务不同，需要同时保证<strong>可用性</strong>和<strong>质量</strong>两个维度。</p>
+
+<table class="data-table">
+<thead>
+<tr><th>SLA 指标</th><th>目标值</th><th>测量方式</th><th>保障手段</th></tr>
+</thead>
+<tbody>
+<tr><td>服务可用性</td><td>99.9%（月级）</td><td>HTTP 200 响应率</td><td>多副本 + 自动故障转移</td></tr>
+<tr><td>响应延迟 P95</td><td>< 30 秒</td><td>从请求到首个 Token</td><td>模型分级路由 + 缓存</td></tr>
+<tr><td>任务成功率</td><td>> 92%</td><td>Agent 完成任务且用户满意</td><td>评估驱动开发 + 回归测试</td></tr>
+<tr><td>Token 成本/请求</td><td>< $0.05</td><td>平均每请求 Token 费用</td><td>上下文压缩 + 模型路由</td></tr>
+<tr><td>故障恢复时间</td><td>< 5 分钟</td><td>从故障到恢复</td><td>K8s 自愈 + 告警 + Runbook</td></tr>
+</tbody>
+</table>
+
+<div class="info-box">
+<strong>SLA 计算公式</strong>：<br>
+月度可用性 = (总分钟数 - 不可用分钟数) / 总分钟数 × 100%<br>
+99.9% = 每月最多停机 <strong>43.2 分钟</strong>。Agent 服务因 LLM API 依赖第三方，建议在 SLA 中明确"LLM API 不可用不计入停机时间"。
+</div>
+
+<!-- ===== 23.8 企业级部署 Checklist ===== -->
+<h2 class="section-heading">26.8 企业级部署 Checklist</h2>
+
+<p>以下是从 Demo 到生产环境的完整检查清单，每一条都必须打勾才能上线：</p>
+
+<div class="checklist-box">
+<h4>🏗️ 基础设施</h4>
+<ul>
+<li>☐ K8s 部署模板（Deployment + HPA + Service）</li>
+<li>☐ 多副本部署（至少 3 副本，跨可用区分布）</li>
+<li>☐ 配置中心（Secret 管理 API Key，不硬编码）</li>
+<li>☐ 私有镜像仓库（不依赖 Docker Hub）</li>
+</ul>
+
+<h4>📊 监控告警</h4>
+<ul>
+<li>☐ Prometheus 指标采集（自定义 Agent 指标）</li>
+<li>☐ Grafana 可视化面板（QPS/延迟/成功率/Token消耗）</li>
+<li>☐ 告警规则（错误率/P95延迟/Token异常）</li>
+<li>☐ 日志聚合（ELK/Loki，支持 Trace ID 追踪）</li>
+</ul>
+
+<h4>🔒 安全合规</h4>
+<ul>
+<li>☐ API Key 通过 Secret 注入，不进镜像</li>
+<li>☐ HTTPS 全链路加密</li>
+<li>☐ 审计日志（谁在什么时候调用了什么 Agent）</li>
+<li>☐ 数据脱敏（用户 PII 不入 LLM）</li>
+</ul>
+
+<h4>🔄 发布运维</h4>
+<ul>
+<li>☐ CI/CD 流水线（代码提交→测试→构建→部署）</li>
+<li>☐ 灰度发布（金丝雀 10%→50%→100%）</li>
+<li>☐ 回滚机制（一键回滚到上一版本）</li>
+<li>☐ Runbook（常见故障的处理手册）</li>
+</ul>
+
+<h4>💰 成本控制</h4>
+<ul>
+<li>☐ 模型分级路由（简单任务用 mini 模型）</li>
+<li>☐ 语义缓存（命中率监控）</li>
+<li>☐ Token 预算告警（日/月级别）</li>
+<li>☐ 步数限制（防死循环烧钱）</li>
+</ul>
+</div>
+
+<!-- ===== 考试 ===== -->
+<div id="quizArea"></div>
+
+<script>
+var ch19Questions = [
+  {
+    type: 'single',
+    question: 'Agent CI/CD 相比传统软件 CI/CD 最大的区别是？',
+    options: [
+      '需要构建 Docker 镜像',
+      '需要跑评估回归（EDD），确保 Prompt 修改没有降低回答质量',
+      '需要单元测试',
+      '需要代码审查'
+    ],
+    answer: [1],
+    explanation: 'Agent CI/CD 额外需要评估回归（EDD），用评估数据集验证回答质量。代码逻辑没变但 Prompt 变了可能导致行为退化，传统的 assert 测试无法覆盖。'
+  },
+  {
+    type: 'single',
+    question: '金丝雀发布的策略是？',
+    options: [
+      '一次性全量切换到新版本',
+      '新版本先承接 5-10% 流量，观察指标正常后再全量',
+      '两套环境同时运行，手动切换',
+      '新版本处理请求但不返回结果给用户'
+    ],
+    answer: [1],
+    explanation: '金丝雀发布：新版先承接小比例流量（5-10%），观察指标正常后逐步扩大到全量。问题影响范围最小化，发现异常可快速回滚。'
+  },
+  {
+    type: 'multiple',
+    question: '生产级 Agent 监控体系应该包含哪些层面？（多选）',
+    options: [
+      '系统层（CPU/内存/磁盘）',
+      '应用层（QPS/延迟/错误率）',
+      'Agent层（成功率/步数/Token消耗）',
+      '代码注释覆盖率'
+    ],
+    answer: [0, 1, 2],
+    explanation: '五层监控：系统层、应用层、Agent层、LLM层、业务层。代码注释覆盖率不是运维监控指标。'
+  },
+  {
+    type: 'single',
+    question: '模型分级路由如何降低成本？',
+    options: [
+      '所有请求都用最便宜的模型',
+      '80% 简单问题用 mini 模型，复杂问题才用旗舰模型，成本降 5-10 倍',
+      '不使用 LLM，改用规则引擎',
+      '只在夜间调用 LLM API'
+    ],
+    answer: [1],
+    explanation: '分级路由：简单问题用 mini（$0.15/M），复杂问题用旗舰（$5/M）。80% 请求用 mini，综合成本可降 5-10 倍。'
+  },
+  {
+    type: 'single',
+    question: '语义缓存的作用是？',
+    options: [
+      '缓存 LLM 模型参数，加快推理',
+      '用向量相似度判断"是否问过类似问题"，命中则直接返回不调 LLM',
+      '压缩 Prompt 减少 Token',
+      '缓存工具调用结果'
+    ],
+    answer: [1],
+    explanation: '语义缓存：将用户问题的向量化后比对，相似度超过阈值（如 0.95）则返回缓存的回答，不再调用 LLM。命中率 20-40%，直接省掉对应的 API 费用。'
+  },
+  {
+    type: 'multiple',
+    question: 'Agent 的成本优化策略包括？（多选）',
+    options: [
+      '模型分级路由（简单问题用 mini）',
+      '语义缓存（相似问题不重复调 LLM）',
+      '步数控制（限制最大步数防烧 Token）',
+      '增加 LLM 参数量'
+    ],
+    answer: [0, 1, 2],
+    explanation: '模型分级、语义缓存、步数控制都是有效成本优化策略。增加 LLM 参数量反而增加成本。'
+  },
+  {
+    type: 'single',
+    question: 'Docker Compose 中 restart: on-failure:3 的含义是？',
+    options: [
+      '容器每天重启 3 次',
+      '容器失败时自动重启，最多重试 3 次',
+      '运行 3 个容器副本',
+      '容器 3 秒后自动重启'
+    ],
+    answer: [1],
+    explanation: 'on-failure:3 表示容器因错误退出时自动重启，最多重试 3 次。超过 3 次不再重启，防止无限重启循环。'
+  }
+];
+
+setTimeout(() => { Quiz.render('quizArea', ch19Questions); }, 500);
+</script>

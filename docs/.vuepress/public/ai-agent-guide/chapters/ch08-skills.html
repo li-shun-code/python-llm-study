@@ -1,0 +1,4664 @@
+<h1 class="chapter-title">第16章 Skills：工具的组合与复用</h1>
+<p class="chapter-subtitle">第四篇：Agent 的手脚</p>
+
+<div class="info-banner">
+<div class="banner-title">📌 本章目标</div>
+<p>第11章讲了 Function Calling 工具调用，第12章讲了工具的标准化协议（MCP）。本章讲工具的<strong>组合</strong>——把多个工具打包成一个"技能"，让 Agent 拥有更高层次的能力。</p>
+</div>
+
+<!-- ===== 12.1 从工具到技能 ===== -->
+<h2 class="section-heading">16.1 从工具到技能</h2>
+
+<p>打个比方：工具是一把锤子，技能是"钉钉子"——锤子只是一个工具，但"钉钉子"需要锤子 + 钉子 + 判断角度 + 控制力度。技能是工具的<strong>组合 + 使用知识</strong>。</p>
+
+<div class="comparison-table">
+<table>
+<thead>
+<tr><th>维度</th><th>Tool（工具）</th><th>Skill（技能）</th></tr>
+</thead>
+<tbody>
+<tr><td>粒度</td><td>单一操作（get_weather）</td><td>复合能力（天气查询+行程规划+穿衣建议）</td></tr>
+<tr><td>工具数量</td><td>1 个</td><td>1~N 个</td></tr>
+<tr><td>包含知识</td><td>无</td><td>使用策略、调用顺序、参数约束</td></tr>
+<tr><td>可复用性</td><td>低（每个项目重新定义）</td><td>高（打包成包，跨项目共享）</td></tr>
+<tr><td>类比</td><td>函数</td><td>类/模块</td></tr>
+</tbody>
+</table>
+</div>
+
+<!-- ===== 12.2 Skills 的三层结构 ===== -->
+<h2 class="section-heading">16.2 Skills 的三层结构</h2>
+
+<p>一个完整的 Skill 包含三层：</p>
+
+<div class="flowchart-container" data-flowchart='{"nodes":[{"id":"meta","label":"元数据层\nname / description / version\n触发条件 / 权限","type":"start"},{"id":"tools","label":"工具层\n工具列表 + Schema\n工具间的依赖关系","type":"process"},{"id":"knowledge","label":"知识层\n使用策略\n调用顺序\n参数约束\n异常处理","type":"end"}],"edges":[{"from":"meta","to":"tools"},{"from":"tools","to":"knowledge"}]}'></div>
+
+<div class="code-block"><pre># 一个 Skill 的 YAML 定义示例
+name: weather-advisor
+version: 1.0.0
+description: 天气顾问技能，查询天气并提供穿衣/出行建议
+triggers:
+  - "天气"
+  - "下雨"
+  - "穿什么"
+  - "带伞"
+permissions:
+  - network: true    # 需要网络访问
+  - location: false  # 不需要定位
+
+tools:
+  - name: get_weather
+    description: 查询天气
+    parameters:
+      city: { type: string, required: true }
+      date: { type: string, default: today }
+
+  - name: get_clothing_advice
+    description: 根据天气获取穿衣建议
+    parameters:
+      temperature: { type: number, required: true }
+      weather: { type: string, required: true }
+
+knowledge: |
+  ## 使用策略
+  1. 先调用 get_weather 获取天气信息
+  2. 如果用户问穿衣建议，再调用 get_clothing_advice
+  3. 如果是雨天，主动提醒带伞
+  4. 温度低于 10°C 提醒保暖，高于 30°C 提醒防暑
+
+  ## 参数约束
+  - city 必须是中文城市名
+  - date 支持 today/tomorrow/YYYY-MM-DD</pre></div>
+
+<!-- ===== 12.3 Skills 的发现与加载 ===== -->
+<h2 class="section-heading">16.3 Skills 的发现与加载</h2>
+
+<p>Agent 怎么知道有哪些 Skills 可用？和 CLI 工具类似，Skills 也需要<strong>自动发现</strong>机制：</p>
+
+<h3 class="sub-heading">16.3.1 文件系统发现</h3>
+
+<p>Skill 以文件形式存储在 <code>skills/</code> 目录下，Agent 启动时扫描目录：</p>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>import os
+import yaml
+
+class SkillLoader:
+    def __init__(self, skills_dir: str = "skills"):
+        self.skills_dir = skills_dir
+        self.registry: dict = {}  # name -> skill_definition
+
+    def scan(self):
+        """扫描 skills 目录，加载所有技能"""
+        if not os.path.exists(self.skills_dir):
+            return
+
+        for entry in os.scandir(self.skills_dir):
+            if not entry.is_dir():
+                continue
+
+            skill_file = os.path.join(entry.path, "skill.yml")
+            if not os.path.exists(skill_file):
+                continue
+
+            with open(skill_file, "r") as f:
+                skill_def = yaml.safe_load(f)
+                skill_def["path"] = entry.path
+                self.registry[skill_def["name"]] = skill_def
+
+        print(f"加载了 {len(self.registry)} 个技能: {list(self.registry.keys())}")
+
+    def get_skill_prompt(self) -> str:
+        """生成技能描述，注入到 system prompt"""
+        if not self.registry:
+            return ""
+
+        lines = ["你可以使用以下技能："]
+        for name, skill in self.registry.items():
+            triggers = ", ".join(skill.get("triggers", []))
+            lines.append(f"- {name}: {skill['description']} (触发词: {triggers})")
+
+        return "\n".join(lines)</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>import * as fs from 'fs';
+import * as path from 'path';
+import * as yaml from 'js-yaml';
+
+class SkillLoader {
+  private registry: Map&lt;string, any&gt; = new Map();
+
+  constructor(private skillsDir: string = 'skills') {}
+
+  scan(): void {
+    if (!fs.existsSync(this.skillsDir)) return;
+
+    for (const entry of fs.readdirSync(this.skillsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+
+      const skillFile = path.join(this.skillsDir, entry.name, 'skill.yml');
+      if (!fs.existsSync(skillFile)) continue;
+
+      const skillDef = yaml.load(fs.readFileSync(skillFile, 'utf-8')) as any;
+      skillDef.path = path.join(this.skillsDir, entry.name);
+      this.registry.set(skillDef.name, skillDef);
+    }
+
+    console.log(`加载了 ${this.registry.size} 个技能: ${[...this.registry.keys()]}`);
+  }
+
+  getSkillPrompt(): string {
+    if (this.registry.size === 0) return '';
+
+    const lines: string[] = ['你可以使用以下技能：'];
+    for (const [name, skill] of this.registry) {
+      const triggers = (skill.triggers || []).join(', ');
+      lines.push(`- ${name}: ${skill.description} (触发词: ${triggers})`);
+    }
+    return lines.join('\n');
+  }
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"gopkg.in/yaml.v3"
+)
+
+type SkillLoader struct {
+	SkillsDir string
+	Registry  map[string]map[string]interface{}
+}
+
+func NewSkillLoader(skillsDir string) *SkillLoader {
+	return &SkillLoader{
+		SkillsDir: skillsDir,
+		Registry:  make(map[string]map[string]interface{}),
+	}
+}
+
+func (sl *SkillLoader) Scan() error {
+	entries, err := os.ReadDir(sl.SkillsDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+
+		skillFile := filepath.Join(sl.SkillsDir, entry.Name(), "skill.yml")
+		data, err := os.ReadFile(skillFile)
+		if err != nil {
+			continue
+		}
+
+		var skillDef map[string]interface{}
+		if err := yaml.Unmarshal(data, &skillDef); err != nil {
+			continue
+		}
+		skillDef["path"] = filepath.Join(sl.SkillsDir, entry.Name())
+		if name, ok := skillDef["name"].(string); ok {
+			sl.Registry[name] = skillDef
+		}
+	}
+
+	keys := make([]string, 0, len(sl.Registry))
+	for k := range sl.Registry {
+		keys = append(keys, k)
+	}
+	fmt.Printf("加载了 %d 个技能: %v\n", len(sl.Registry), keys)
+	return nil
+}
+
+func (sl *SkillLoader) GetSkillPrompt() string {
+	if len(sl.Registry) == 0 {
+		return ""
+	}
+	lines := []string{"你可以使用以下技能："}
+	for name, skill := range sl.Registry {
+		triggers, _ := skill["triggers"].([]interface{})
+		triggerStrs := make([]string, len(triggers))
+		for i, t := range triggers {
+			triggerStrs[i] = fmt.Sprintf("%v", t)
+		}
+		desc, _ := skill["description"].(string)
+		lines = append(lines, fmt.Sprintf("- %s: %s (触发词: %s)", name, desc, joinStrings(triggerStrs, ", ")))
+	}
+	return joinStrings(lines, "\n")
+}
+
+func joinStrings(strs []string, sep string) string {
+	result := ""
+	for i, s := range strs {
+		if i &gt; 0 {
+			result += sep
+		}
+		result += s
+	}
+	return result
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import org.yaml.snakeyaml.Yaml;
+
+public class SkillLoader {
+    private String skillsDir;
+    private Map&lt;String, Map&lt;String, Object&gt;&gt; registry = new HashMap&lt;&gt;();
+
+    public SkillLoader(String skillsDir) {
+        this.skillsDir = skillsDir;
+    }
+
+    public void scan() {
+        Path dirPath = Paths.get(skillsDir);
+        if (!Files.exists(dirPath)) return;
+
+        try (var stream = Files.newDirectoryStream(dirPath)) {
+            for (var entry : stream) {
+                if (!Files.isDirectory(entry)) continue;
+
+                Path skillFile = entry.resolve("skill.yml");
+                if (!Files.exists(skillFile)) continue;
+
+                try (var reader = Files.newBufferedReader(skillFile)) {
+                    Yaml yaml = new Yaml();
+                    Map&lt;String, Object&gt; skillDef = yaml.load(reader);
+                    skillDef.put("path", entry.toString());
+                    String name = (String) skillDef.get("name");
+                    registry.put(name, skillDef);
+                }
+            }
+            System.out.printf("加载了 %d 个技能: %s%n", registry.size(), registry.keySet());
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    public String getSkillPrompt() {
+        if (registry.isEmpty()) return "";
+
+        StringBuilder sb = new StringBuilder("你可以使用以下技能：\n");
+        for (var entry : registry.entrySet()) {
+            String name = entry.getKey();
+            Map&lt;String, Object&gt; skill = entry.getValue();
+            List&lt;String&gt; triggers = (List&lt;String&gt;) skill.getOrDefault("triggers", Collections.emptyList());
+            String desc = (String) skill.get("description");
+            sb.append(String.format("- %s: %s (触发词: %s)%n", name, desc, String.join(", ", triggers)));
+        }
+        return sb.toString();
+    }
+}
+</pre></div>
+</div>
+
+<h3 class="sub-heading">16.3.2 热重载</h3>
+
+<p>生产环境需要<strong>热重载</strong>——修改 Skill 文件后无需重启 Agent：</p>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>from watchdog.observers import Observer
+from watchdog.events import FileSystemEventHandler
+
+class SkillHotReloader(FileSystemEventHandler):
+    def __init__(self, loader: SkillLoader):
+        self.loader = loader
+
+    def on_modified(self, event):
+        if event.src_path.endswith("skill.yml"):
+            print(f"检测到 Skill 变更，重新加载...")
+            self.loader.scan()
+
+# 启动热重载监控
+observer = Observer()
+observer.schedule(
+    SkillHotReloader(loader),
+    path="skills/",
+    recursive=True
+)
+observer.start()</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>import * as chokidar from 'chokidar';
+
+class SkillHotReloader {
+  constructor(private loader: SkillLoader) {}
+
+  start(): void {
+    chokidar.watch('skills/', {
+      ignored: /(^|[/\\])\./,
+      persistent: true
+    }).on('change', (filePath) => {
+      if (filePath.endsWith('skill.yml')) {
+        console.log('检测到 Skill 变更，重新加载...');
+        this.loader.scan();
+      }
+    });
+    console.log('热重载监控已启动');
+  }
+}
+
+// 启动热重载监控
+const reloader = new SkillHotReloader(loader);
+reloader.start();
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+)
+
+type SkillHotReloader struct {
+	Loader *SkillLoader
+}
+
+func NewSkillHotReloader(loader *SkillLoader) *SkillHotReloader {
+	return &SkillHotReloader{Loader: loader}
+}
+
+func (r *SkillHotReloader) Start() error {
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		return err
+	}
+	defer watcher.Close()
+
+	err = watcher.Add("skills/")
+	if err != nil {
+		return err
+	}
+
+	fmt.Println("热重载监控已启动")
+	for {
+		select {
+		case event := &lt;-watcher.Events:
+			if filepath.Ext(event.Name) == ".yml" && event.Has(fsnotify.Write) {
+				fmt.Println("检测到 Skill 变更，重新加载...")
+				r.Loader.Scan()
+			}
+		case err := &lt;-watcher.Errors:
+			fmt.Printf("监控错误: %v\n", err)
+		}
+	}
+}
+
+// 启动热重载监控
+reloader := NewSkillHotReloader(loader)
+go reloader.Start()
+time.Sleep(time.Hour)
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.nio.file.*;
+import static java.nio.file.StandardWatchEventKinds.*;
+
+public class SkillHotReloader {
+    private final SkillLoader loader;
+    private WatchService watchService;
+
+    public SkillHotReloader(SkillLoader loader) {
+        this.loader = loader;
+    }
+
+    public void start() throws Exception {
+        watchService = FileSystems.getDefault().newWatchService();
+        Path skillsDir = Paths.get("skills/");
+        skillsDir.register(watchService, ENTRY_MODIFY);
+
+        System.out.println("热重载监控已启动");
+        new Thread(() -> {
+            while (true) {
+                try {
+                    WatchKey key = watchService.take();
+                    for (WatchEvent&lt;?&gt; event : key.pollEvents()) {
+                        Path changedFile = (Path) event.context();
+                        if (changedFile.toString().endsWith("skill.yml")) {
+                            System.out.println("检测到 Skill 变更，重新加载...");
+                            loader.scan();
+                        }
+                    }
+                    key.reset();
+                } catch (InterruptedException e) {
+                    break;
+                }
+            }
+        }).start();
+    }
+}
+
+// 启动热重载监控
+SkillHotReloader reloader = new SkillHotReloader(loader);
+reloader.start();
+</pre></div>
+</div>
+
+<!-- ===== 12.4 Skills 的懒加载 ===== -->
+<h2 class="section-heading">16.4 Skills 的懒加载</h2>
+
+<p>和 CLI 工具一样，Skills 太多会导致 Prompt 过长。解决方案是<strong>三层懒加载</strong>：</p>
+
+<div class="comparison-table">
+<table>
+<thead>
+<tr><th>层级</th><th>策略</th><th>注入到 Prompt</th><th>示例</th></tr>
+</thead>
+<tbody>
+<tr><td>第一层</td><td>始终加载</td><td>Skill 名称 + 描述</td><td>weather-advisor, file-reader</td></tr>
+<tr><td>第二层</td><td>触发词匹配时加载</td><td>完整 Schema + 使用知识</td><td>用户提到"天气"时加载 weather-advisor 的完整定义</td></tr>
+<tr><td>第三层</td><td>AI 主动搜索</td><td>按需</td><td>罕见 Skill，靠 AI 用 ToolSearch 查找</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>class LazySkillManager:
+    def __init__(self, loader: SkillLoader):
+        self.loader = loader
+        self.activated: set = set()  # 已激活的 Skill
+
+    def get_prompt(self, user_message: str = "") -> str:
+        """根据用户消息生成 Prompt"""
+        lines = []
+
+        # 第一层：始终列出所有 Skill 名称（简短）
+        for name, skill in self.loader.registry.items():
+            triggers = skill.get("triggers", [])
+            # 第二层：触发词匹配 → 激活完整定义
+            if any(t in user_message for t in triggers):
+                self.activated.add(name)
+                lines.append(self._format_full_skill(skill))
+            else:
+                # 第一层：只注入名称和描述
+                lines.append(f"- {name}: {skill['description']}")
+
+        # 第三层：已激活但用户消息不匹配的，保持激活
+        for name in self.activated:
+            if name not in [l.split(":")[0].strip("- ") for l in lines]:
+                skill = self.loader.registry.get(name)
+                if skill:
+                    lines.append(self._format_full_skill(skill))
+
+        return "\n你可以使用以下技能：\n" + "\n".join(lines)
+
+    def _format_full_skill(self, skill: dict) -> str:
+        """格式化完整 Skill 定义"""
+        tools_desc = "\n".join(
+            f"  - {t['name']}: {t['description']}"
+            for t in skill.get("tools", [])
+        )
+        return f"- {skill['name']} (已激活)\n  工具:\n{tools_desc}\n  策略:\n{skill.get('knowledge', '')}"</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>class LazySkillManager {
+  private activated: Set&lt;string&gt; = new Set();
+
+  constructor(private loader: SkillLoader) {}
+
+  getPrompt(userMessage: string = ''): string {
+    const lines: string[] = [];
+
+    // 第一层：始终列出所有 Skill 名称（简短）
+    for (const [name, skill] of this.loader.registry) {
+      const triggers: string[] = skill.triggers || [];
+      // 第二层：触发词匹配 → 激活完整定义
+      if (triggers.some(t =&gt; userMessage.includes(t))) {
+        this.activated.add(name);
+        lines.push(this.formatFullSkill(skill));
+      } else {
+        // 第一层：只注入名称和描述
+        lines.push(`- ${name}: ${skill.description}`);
+      }
+    }
+
+    // 第三层：已激活但用户消息不匹配的，保持激活
+    for (const name of this.activated) {
+      const alreadyListed = lines.some(l =&gt; l.startsWith(`- ${name}:`));
+      if (!alreadyListed) {
+        const skill = this.loader.registry.get(name);
+        if (skill) lines.push(this.formatFullSkill(skill));
+      }
+    }
+
+    return '\n你可以使用以下技能：\n' + lines.join('\n');
+  }
+
+  private formatFullSkill(skill: any): string {
+    const toolsDesc = (skill.tools || [])
+      .map((t: any) =&gt; `  - ${t.name}: ${t.description}`)
+      .join('\n');
+    return `- ${skill.name} (已激活)\n  工具:\n${toolsDesc}\n  策略:\n${skill.knowledge || ''}`;
+  }
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type LazySkillManager struct {
+	Loader    *SkillLoader
+	Activated map[string]bool
+}
+
+func NewLazySkillManager(loader *SkillLoader) *LazySkillManager {
+	return &LazySkillManager{
+		Loader:    loader,
+		Activated: make(map[string]bool),
+	}
+}
+
+func (m *LazySkillManager) GetPrompt(userMessage string) string {
+	var lines []string
+
+	// 第一层：始终列出所有 Skill 名称（简短）
+	for name, skill := range m.Loader.Registry {
+		triggers, _ := skill["triggers"].([]interface{})
+		matched := false
+		for _, t := range triggers {
+			if strings.Contains(userMessage, fmt.Sprintf("%v", t)) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			m.Activated[name] = true
+			lines = append(lines, m.formatFullSkill(skill))
+		} else {
+			desc, _ := skill["description"].(string)
+			lines = append(lines, fmt.Sprintf("- %s: %s", name, desc))
+		}
+	}
+
+	// 第三层：已激活但用户消息不匹配的，保持激活
+	for name := range m.Activated {
+		alreadyListed := false
+		for _, l := range lines {
+			if strings.HasPrefix(l, fmt.Sprintf("- %s:", name)) {
+				alreadyListed = true
+				break
+			}
+		}
+		if !alreadyListed {
+			skill, ok := m.Loader.Registry[name]
+			if ok {
+				lines = append(lines, m.formatFullSkill(skill))
+			}
+		}
+	}
+
+	return "\n你可以使用以下技能：\n" + strings.Join(lines, "\n")
+}
+
+func (m *LazySkillManager) formatFullSkill(skill map[string]interface{}) string {
+	tools, _ := skill["tools"].([]interface{})
+	var toolLines []string
+	for _, t := range tools {
+		tool, _ := t.(map[string]interface{})
+		toolLines = append(toolLines, fmt.Sprintf("  - %v: %v", tool["name"], tool["description"]))
+	}
+	knowledge, _ := skill["knowledge"].(string)
+	return fmt.Sprintf("- %v (已激活)\n  工具:\n%s\n  策略:\n%s", skill["name"], strings.Join(toolLines, "\n"), knowledge)
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+
+public class LazySkillManager {
+    private SkillLoader loader;
+    private Set&lt;String&gt; activated = new HashSet&lt;&gt;();
+
+    public LazySkillManager(SkillLoader loader) {
+        this.loader = loader;
+    }
+
+    public String getPrompt(String userMessage) {
+        List&lt;String&gt; lines = new ArrayList&lt;&gt;();
+
+        // 第一层：始终列出所有 Skill 名称（简短）
+        for (var entry : loader.getRegistry().entrySet()) {
+            String name = entry.getKey();
+            Map&lt;String, Object&gt; skill = entry.getValue();
+            List&lt;String&gt; triggers = (List&lt;String&gt;) skill.getOrDefault("triggers", Collections.emptyList());
+            boolean matched = triggers.stream().anyMatch(userMessage::contains);
+            if (matched) {
+                activated.add(name);
+                lines.add(formatFullSkill(skill));
+            } else {
+                lines.add(String.format("- %s: %s", name, skill.get("description")));
+            }
+        }
+
+        // 第三层：已激活但用户消息不匹配的，保持激活
+        for (String name : activated) {
+            boolean alreadyListed = lines.stream().anyMatch(l -&gt; l.startsWith("- " + name + ":"));
+            if (!alreadyListed) {
+                Map&lt;String, Object&gt; skill = loader.getRegistry().get(name);
+                if (skill != null) lines.add(formatFullSkill(skill));
+            }
+        }
+
+        return "\n你可以使用以下技能：\n" + String.join("\n", lines);
+    }
+
+    private String formatFullSkill(Map&lt;String, Object&gt; skill) {
+        List&lt;Map&lt;String, Object&gt;&gt; tools = (List&lt;Map&lt;String, Object&gt;&gt;) skill.getOrDefault("tools", Collections.emptyList());
+        String toolsDesc = tools.stream()
+            .map(t -&gt; String.format("  - %s: %s", t.get("name"), t.get("description")))
+            .reduce((a, b) -&gt; a + "\n" + b)
+            .orElse("");
+        return String.format("- %s (已激活)\n  工具:\n%s\n  策略:\n%s",
+            skill.get("name"), toolsDesc, skill.getOrDefault("knowledge", ""));
+    }
+}
+</pre></div>
+</div>
+
+<!-- ===== 12.5 Skill 匹配与调度 ===== -->
+<h2 class="section-heading">16.5 Skill 匹配与调度</h2>
+
+<p>当用户说"北京明天天气怎么样，穿什么合适？"，Agent 需要：</p>
+<ol>
+<li>匹配到 <code>weather-advisor</code> Skill（触发词"天气"）</li>
+<li>激活该 Skill 的完整定义</li>
+<li>按知识层策略执行：先调 get_weather，再调 get_clothing_advice</li>
+<li>综合两个工具的结果，生成自然语言回答</li>
+</ol>
+
+<div class="flowchart-container" data-flowchart='{"nodes":[{"id":"user","label":"用户：北京明天天气\n穿什么合适?","type":"start"},{"id":"match","label":"Skill 匹配\n触发词「天气」→ weather-advisor","type":"process"},{"id":"activate","label":"激活 Skill\n加载完整 Schema + 知识","type":"process"},{"id":"plan","label":"AI 规划\n1. 调 get_weather\n2. 调 get_clothing_advice","type":"process"},{"id":"exec1","label":"执行 get_weather\n→ 晴 25°C","type":"process"},{"id":"exec2","label":"执行 get_clothing_advice\n→ 薄外套+长裤","type":"process"},{"id":"respond","label":"综合回答\n北京明天晴 25°C\n建议穿薄外套+长裤","type":"end"}],"edges":[{"from":"user","to":"match"},{"from":"match","to":"activate"},{"from":"activate","to":"plan"},{"from":"plan","to":"exec1"},{"from":"exec1","to":"exec2"},{"from":"exec2","to":"respond"}]}'></div>
+
+<!-- ===== 12.6 Skills vs MCP vs Function Calling ===== -->
+<h2 class="section-heading">16.6 Skills vs MCP vs Function Calling</h2>
+
+<div class="comparison-table">
+<table>
+<thead>
+<tr><th>维度</th><th>Function Calling</th><th>MCP</th><th>Skills</th></tr>
+</thead>
+<tbody>
+<tr><td>本质</td><td>单个工具调用</td><td>工具的标准协议</td><td>工具的组合 + 知识</td></tr>
+<tr><td>粒度</td><td>函数级</td><td>Server 级</td><td>能力级</td></tr>
+<tr><td>包含知识</td><td>❌</td><td>❌</td><td>✅ 使用策略、调用顺序</td></tr>
+<tr><td>跨项目复用</td><td>❌ 需重新定义</td><td>✅ Server 共享</td><td>✅ Skill 包共享</td></tr>
+<tr><td>关系</td><td>底层机制</td><td>传输层</td><td>上层组织</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>三者的关系是<strong>层级递进</strong>的：</p>
+<ul>
+<li><strong>Function Calling</strong> 是底层机制——AI 调用函数的能力</li>
+<li><strong>MCP</strong> 是传输层——标准化工具的发现和调用协议</li>
+<li><strong>Skills</strong> 是上层组织——把多个工具（无论 Function Calling 还是 MCP）打包成可复用的能力单元</li>
+</ul>
+
+<div class="tip-banner">
+<div class="banner-title">💡 一个 Skill 可以包含 MCP 工具</div>
+<p>Skills 不排斥 MCP。一个 <code>database-advisor</code> Skill 可以包含一个 MCP database server 提供的查询工具，加上自定义的 SQL 优化建议工具，以及"先分析表结构再优化查询"的使用策略。</p>
+</div>
+
+<!-- ===== 12.7 实战：构建一个 Skill ===== -->
+<h2 class="section-heading">16.7 实战：构建一个 Skill</h2>
+
+<p>把第2章的天气查询升级为一个完整的 Skill：</p>
+
+<div class="code-block"><pre># skills/weather-advisor/skill.yml
+name: weather-advisor
+version: 1.0.0
+description: 天气顾问，查询天气并提供穿衣和出行建议
+triggers:
+  - "天气"
+  - "下雨"
+  - "穿什么"
+  - "带伞"
+  - "气温"
+
+tools:
+  - name: get_weather
+    description: 查询指定城市指定日期的天气
+    parameters:
+      city: { type: string, required: true, description: "城市名" }
+      date: { type: string, default: "today", description: "日期" }
+
+  - name: get_clothing_advice
+    description: 根据天气获取穿衣建议
+    parameters:
+      temperature: { type: number, required: true, description: "温度(°C)" }
+      weather: { type: string, required: true, description: "天气状况" }
+
+knowledge: |
+  ## 使用策略
+  1. 总是先调用 get_weather 获取天气
+  2. 如果用户问穿衣/出行建议，调用 get_clothing_advice
+  3. 主动建议：
+     - 雨天 → 带伞
+     - &lt;10°C → 保暖
+     - &gt;30°C → 防暑
+     - 雾霾 → 口罩
+  4. 如果查多天天气，逐天调用 get_weather</pre></div>
+
+<p>对应的 Python 实现：</p>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># skills/weather-advisor/main.py
+def get_weather(city: str, date: str = "today") -> dict:
+    # ... 同第3章实现 ...
+
+def get_clothing_advice(temperature: float, weather: str) -> dict:
+    advice = []
+    if temperature &lt; 10:
+        advice.append("厚外套、围巾、手套")
+    elif temperature &lt; 20:
+        advice.append("薄外套或毛衣")
+    elif temperature &lt; 28:
+        advice.append("长袖衬衫")
+    else:
+        advice.append("短袖、短裤")
+
+    if "雨" in weather:
+        advice.append("带伞")
+    if "雷" in weather:
+        advice.append("避免户外活动")
+
+    return {"advice": "、".join(advice)}</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// skills/weather-advisor/main.ts
+function getWeather(city: string, date: string = 'today'): Record&lt;string, unknown&gt; {
+  // ... 同第3章实现 ...
+}
+
+function getClothingAdvice(temperature: number, weather: string): { advice: string } {
+  const advice: string[] = [];
+  if (temperature &lt; 10) {
+    advice.push('厚外套、围巾、手套');
+  } else if (temperature &lt; 20) {
+    advice.push('薄外套或毛衣');
+  } else if (temperature &lt; 28) {
+    advice.push('长袖衬衫');
+  } else {
+    advice.push('短袖、短裤');
+  }
+
+  if (weather.includes('雨')) {
+    advice.push('带伞');
+  }
+  if (weather.includes('雷')) {
+    advice.push('避免户外活动');
+  }
+
+  return { advice: advice.join('、') };
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+func getWeather(city string, date string) map[string]interface{} {
+	// ... 同第3章实现 ...
+	return nil
+}
+
+func getClothingAdvice(temperature float64, weather string) map[string]interface{} {
+	var advice []string
+	if temperature &lt; 10 {
+		advice = append(advice, "厚外套、围巾、手套")
+	} else if temperature &lt; 20 {
+		advice = append(advice, "薄外套或毛衣")
+	} else if temperature &lt; 28 {
+		advice = append(advice, "长袖衬衫")
+	} else {
+		advice = append(advice, "短袖、短裤")
+	}
+
+	if strings.Contains(weather, "雨") {
+		advice = append(advice, "带伞")
+	}
+	if strings.Contains(weather, "雷") {
+		advice = append(advice, "避免户外活动")
+	}
+
+	return map[string]interface{}{"advice": strings.Join(advice, "、")}
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+
+public class WeatherAdvisor {
+    // skills/weather-advisor/WeatherAdvisor.java
+    public static Map&lt;String, Object&gt; getWeather(String city, String date) {
+        // ... 同第3章实现 ...
+        return null;
+    }
+
+    public static Map&lt;String, Object&gt; getClothingAdvice(double temperature, String weather) {
+        List&lt;String&gt; advice = new ArrayList&lt;&gt;();
+        if (temperature &lt; 10) {
+            advice.add("厚外套、围巾、手套");
+        } else if (temperature &lt; 20) {
+            advice.add("薄外套或毛衣");
+        } else if (temperature &lt; 28) {
+            advice.add("长袖衬衫");
+        } else {
+            advice.add("短袖、短裤");
+        }
+
+        if (weather.contains("雨")) {
+            advice.add("带伞");
+        }
+        if (weather.contains("雷")) {
+            advice.add("避免户外活动");
+        }
+
+        Map&lt;String, Object&gt; result = new HashMap&lt;&gt;();
+        result.put("advice", String.join("、", advice));
+        return result;
+    }
+}
+</pre></div>
+</div>
+
+<!-- ===== 12.8 Skill 市场：未来的应用商店 ===== -->
+<h2 class="section-heading">16.8 Skill 市场：未来的应用商店</h2>
+
+<p>Skills 的终极目标是形成<strong>市场</strong>——开发者像发布 App 一样发布 Skill 包，用户像装 App 一样安装 Skill：</p>
+
+<div class="code-block"><pre># 安装 Skill（类似 npm install）
+skill install weather-advisor
+skill install code-reviewer
+skill install data-analyst
+
+# 查看已安装的 Skills
+skill list
+# weather-advisor    1.0.0  天气顾问
+# code-reviewer      2.1.0  代码审查
+# data-analyst       0.9.0  数据分析
+
+# 卸载
+skill remove weather-advisor</pre></div>
+
+<p>这和 MCP 的愿景类似，但层次不同：MCP 是工具级的市场，Skills 是能力级的市场。未来可能两者融合——MCP Server 提供工具，Skill 包提供组合策略。</p>
+
+<!-- ===== 12.9 Skill 的分层体系 ===== -->
+<h2 class="section-heading">16.9 Skill 的分层体系</h2>
+
+<p>就像企业架构有基础设施层、业务逻辑层、应用层一样，Skill 也存在<strong>三层金字塔</strong>——从底层的基础 Skill 到顶层的领域 Skill，每一层封装不同复杂度的能力：</p>
+
+<div class="flowchart-container" data-flowchart='{"nodes":[{"id":"base","label":"基础 Skill（Layer 1）\n单工具封装\nget_weather / read_file / send_email\n类比：函数","type":"start"},{"id":"compound","label":"复合 Skill（Layer 2）\n多工具组合 + 调用策略\nweather-advisor / code-reviewer / data-analyst\n类比：类/模块","type":"process"},{"id":"domain","label":"领域 Skill（Layer 3）\n行业知识包 + 多复合 Skill\nfinance-advisor / legal-assistant / medical-consult\n类比：框架/SDK","type":"end"}],"edges":[{"from":"base","to":"compound"},{"from":"compound","to":"domain"}]}'></div>
+
+<div class="comparison-table">
+<table>
+<thead>
+<tr><th>维度</th><th>基础 Skill</th><th>复合 Skill</th><th>领域 Skill</th></tr>
+</thead>
+<tbody>
+<tr><td>工具数量</td><td>1</td><td>2~5</td><td>5~20+（含子 Skill）</td></tr>
+<tr><td>知识含量</td><td>无（纯工具映射）</td><td>中等（调用策略）</td><td>高（行业规则 + 合规约束）</td></tr>
+<tr><td>触发方式</td><td>AI 自主调用</td><td>触发词匹配</td><td>领域关键词 + 上下文推理</td></tr>
+<tr><td>复用范围</td><td>跨项目通用</td><td>跨团队复用</td><td>跨行业复用（需定制）</td></tr>
+<tr><td>类比 WaLiCode</td><td>ToolDefinition 单工具</td><td>WorkflowChain 多步骤编排</td><td>DomainPackage 行业配置包</td></tr>
+<tr><td>验证方式</td><td>单元测试</td><td>集成测试 + Prompt 测试</td><td>端到端场景测试 + 合规审计</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 class="sub-heading">16.9.1 基础 Skill：单工具的标准化封装</h3>
+
+<p>基础 Skill 就是把一个原始工具加上元数据、Schema 校验、异常处理，变成一个<strong>标准化</strong>的工具单元。它不包含调用策略，但包含<strong>防御性编程</strong>：</p>
+
+<div class="code-block"><pre># skills/base/read_file/skill.yml — 基础 Skill 示例
+name: read_file
+version: 1.0.0
+description: 读取文件内容，支持文本和图片
+layer: base
+
+tools:
+  - name: read_file
+    description: 读取指定路径的文件
+    parameters:
+      path: { type: string, required: true, description: "文件路径" }
+      offset: { type: number, default: null, description: "起始行号" }
+      limit: { type: number, default: null, description: "最大行数" }
+
+guards:
+  - path_traversal: true    # 防止路径穿越攻击
+  - max_file_size: 10MB      # 限制读取大小
+  - allowed_extensions: [.txt, .md, .py, .json, .yaml, .yml, .csv, .jpg, .png]
+
+error_handling:
+  file_not_found: "文件不存在，请检查路径是否正确"
+  permission_denied: "无权限读取该文件，请确认访问权限"
+  file_too_large: "文件超过 10MB 限制，请使用 offset/limit 分段读取"</pre></div>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># skills/base/read_file/main.py
+import os
+import pathlib
+
+class ReadFileSkill:
+    """基础 Skill：单工具封装，侧重防御性编程"""
+
+    ALLOWED_EXTENSIONS = {'.txt', '.md', '.py', '.json', '.yaml', '.yml', '.csv', '.jpg', '.png'}
+    MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
+
+    def execute(self, path: str, offset: int = None, limit: int = None) -> dict:
+        # 1. 路径穿越防御（WaLiCode 的 permissionGuard 模式）
+        resolved = pathlib.Path(path).resolve()
+        if ".." in str(resolved) or not str(resolved).startswith(os.getcwd()):
+            return {"error": "路径穿越攻击被拦截，禁止访问"}
+
+        # 2. 扩展名白名单
+        if resolved.suffix not in self.ALLOWED_EXTENSIONS:
+            return {"error": f"不支持的文件类型: {resolved.suffix}"}
+
+        # 3. 文件大小限制
+        if resolved.stat().st_size > self.MAX_FILE_SIZE:
+            return {"error": f"文件超过 {self.MAX_FILE_SIZE//1024//1024}MB 限制"}
+
+        # 4. 执行核心逻辑
+        if resolved.suffix in {'.jpg', '.png'}:
+            return {"type": "image", "path": str(resolved)}
+
+        with open(resolved, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+            if offset:
+                lines = lines[offset-1:]  # 1-indexed
+            if limit:
+                lines = lines[:limit]
+            return {"type": "text", "content": "".join(lines), "lines": len(lines)}</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// skills/base/read_file/main.ts
+import * as fs from 'fs';
+import * as path from 'path';
+
+class ReadFileSkill {
+  /** 基础 Skill：单工具封装，侧重防御性编程 */
+
+  private readonly ALLOWED_EXTENSIONS = new Set([
+    '.txt', '.md', '.py', '.json', '.yaml', '.yml', '.csv', '.jpg', '.png'
+  ]);
+  private readonly MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+
+  execute(filePath: string, offset?: number, limit?: number): Record&lt;string, unknown&gt; {
+    // 1. 路径穿越防御
+    const resolved = path.resolve(filePath);
+    if (resolved.includes('..') || !resolved.startsWith(process.cwd())) {
+      return { error: '路径穿越攻击被拦截，禁止访问' };
+    }
+
+    // 2. 扩展名白名单
+    const ext = path.extname(resolved).toLowerCase();
+    if (!this.ALLOWED_EXTENSIONS.has(ext)) {
+      return { error: `不支持的文件类型: ${ext}` };
+    }
+
+    // 3. 文件大小限制
+    const stats = fs.statSync(resolved);
+    if (stats.size > this.MAX_FILE_SIZE) {
+      return { error: `文件超过 ${this.MAX_FILE_SIZE / 1024 / 1024}MB 限制` };
+    }
+
+    // 4. 执行核心逻辑
+    if (['.jpg', '.png'].includes(ext)) {
+      return { type: 'image', path: resolved };
+    }
+
+    const content = fs.readFileSync(resolved, 'utf-8');
+    let lines = content.split('\n');
+    if (offset) {
+      lines = lines.slice(offset - 1); // 1-indexed
+    }
+    if (limit) {
+      lines = lines.slice(0, limit);
+    }
+    return { type: 'text', content: lines.join('\n'), lines: lines.length };
+  }
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type ReadFileSkill struct {
+	AllowedExtensions map[string]bool
+	MaxFileSize      int64
+}
+
+func NewReadFileSkill() *ReadFileSkill {
+	return &ReadFileSkill{
+		AllowedExtensions: map[string]bool{
+			".txt": true, ".md": true, ".py": true, ".json": true,
+			".yaml": true, ".yml": true, ".csv": true, ".jpg": true, ".png": true,
+		},
+		MaxFileSize: 10 * 1024 * 1024, // 10MB
+	}
+}
+
+func (s *ReadFileSkill) Execute(pathStr string, offset, limit int) map[string]interface{} {
+	// 1. 路径穿越防御
+	resolved, _ := filepath.Abs(pathStr)
+	cwd, _ := os.Getwd()
+	if strings.Contains(resolved, "..") || !strings.HasPrefix(resolved, cwd) {
+		return map[string]interface{}{"error": "路径穿越攻击被拦截，禁止访问"}
+	}
+
+	// 2. 扩展名白名单
+	ext := filepath.Ext(resolved)
+	if !s.AllowedExtensions[ext] {
+		return map[string]interface{}{"error": fmt.Sprintf("不支持的文件类型: %s", ext)}
+	}
+
+	// 3. 文件大小限制
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return map[string]interface{}{"error": err.Error()}
+	}
+	if info.Size() &gt; s.MaxFileSize {
+		return map[string]interface{}{"error": fmt.Sprintf("文件超过 %dMB 限制", s.MaxFileSize/1024/1024)}
+	}
+
+	// 4. 执行核心逻辑
+	if ext == ".jpg" || ext == ".png" {
+		return map[string]interface{}{"type": "image", "path": resolved}
+	}
+
+	data, err := os.ReadFile(resolved)
+	if err != nil {
+		return map[string]interface{}{"error": err.Error()}
+	}
+	lines := strings.Split(string(data), "\n")
+	if offset &gt; 0 {
+		lines = lines[offset-1:]
+	}
+	if limit &gt; 0 && limit &lt; len(lines) {
+		lines = lines[:limit]
+	}
+	return map[string]interface{}{
+		"type":    "text",
+		"content": strings.Join(lines, "\n"),
+		"lines":   len(lines),
+	}
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+public class ReadFileSkill {
+    /** 基础 Skill：单工具封装，侧重防御性编程 */
+
+    private static final Set&lt;String&gt; ALLOWED_EXTENSIONS = Set.of(
+        ".txt", ".md", ".py", ".json", ".yaml", ".yml", ".csv", ".jpg", ".png"
+    );
+    private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+
+    public Map&lt;String, Object&gt; execute(String path, Integer offset, Integer limit) {
+        // 1. 路径穿越防御
+        Path resolved = Paths.get(path).toAbsolutePath().normalize();
+        String cwd = System.getProperty("user.dir");
+        if (resolved.toString().contains("..") || !resolved.startsWith(cwd)) {
+            return Map.of("error", "路径穿越攻击被拦截，禁止访问");
+        }
+
+        // 2. 扩展名白名单
+        String ext = resolved.toString().substring(resolved.toString().lastIndexOf("."));
+        if (!ALLOWED_EXTENSIONS.contains(ext)) {
+            return Map.of("error", "不支持的文件类型: " + ext);
+        }
+
+        try {
+            // 3. 文件大小限制
+            long size = Files.size(resolved);
+            if (size &gt; MAX_FILE_SIZE) {
+                return Map.of("error", "文件超过 " + (MAX_FILE_SIZE / 1024 / 1024) + "MB 限制");
+            }
+
+            // 4. 执行核心逻辑
+            if (ext.equals(".jpg") || ext.equals(".png")) {
+                return Map.of("type", "image", "path", resolved.toString());
+            }
+
+            List&lt;String&gt; allLines = Files.readAllLines(resolved);
+            int start = offset != null ? offset - 1 : 0;
+            int end = limit != null ? Math.min(start + limit, allLines.size()) : allLines.size();
+            List&lt;String&gt; lines = allLines.subList(start, end);
+            return Map.of("type", "text", "content", String.join("\n", lines), "lines", lines.size());
+        } catch (IOException e) {
+            return Map.of("error", e.getMessage());
+        }
+    }
+}
+</pre></div>
+</div>
+
+<h3 class="sub-heading">16.9.2 复合 Skill：多工具组合 + 调用策略</h3>
+
+<p>复合 Skill 是基础 Skill 的组合，核心价值是<strong>调用策略</strong>——告诉 AI "先做什么、后做什么、什么条件下做什么"：</p>
+
+<div class="code-block"><pre># skills/compound/code-reviewer/skill.yml — 复合 Skill 示例
+name: code-reviewer
+version: 2.1.0
+description: 代码审查技能，自动检查代码质量、安全漏洞和最佳实践
+layer: compound
+triggers: ["代码审查", "review", "检查代码", "code review", "PR"]
+
+tools:
+  - name: read_file           # 基础 Skill
+    description: 读取代码文件
+  - name: lint_check          # 基础 Skill
+    description: 运行 lint 工具检查代码风格
+    parameters:
+      file_path: { type: string, required: true }
+      linter: { type: string, default: "auto" }
+  - name: security_scan       # 基础 Skill
+    description: 安全漏洞扫描
+    parameters:
+      file_path: { type: string, required: true }
+      severity: { type: string, default: "medium" }
+  - name: generate_report     # 基础 Skill
+    description: 生成审查报告
+    parameters:
+      findings: { type: array, required: true }
+      format: { type: string, default: "markdown" }
+
+knowledge: |
+  ## 调用策略
+  1. 先 read_file 读取目标代码
+  2. 并行调用 lint_check + security_scan
+  3. 汇总结果 → generate_report
+  4. 严重安全问题 → 优先报告（severity=high）
+  5. 如果是 Python 文件，优先用 pylint；JS 用 eslint
+
+  ## WaLiCode 对应
+  - WorkflowChain 模式：read → [lint + security] → report
+  - ParallelGateway 模式：lint 和 security 可并行</pre></div>
+
+<div class="flowchart-container" data-flowchart='{"nodes":[{"id":"start","label":"用户：审查这个 PR","type":"start"},{"id":"read","label":"read_file\n读取代码文件","type":"process"},{"id":"parallel","label":"并行执行（ParallelGateway）","type":"decision"},{"id":"lint","label":"lint_check\n代码风格检查","type":"process"},{"id":"security","label":"security_scan\n安全漏洞扫描","type":"process"},{"id":"merge","label":"汇总结果\n合并 findings","type":"process"},{"id":"report","label":"generate_report\n生成审查报告","type":"end"}],"edges":[{"from":"start","to":"read"},{"from":"read","to":"parallel"},{"from":"parallel","to":"lint"},{"from":"parallel","to":"security"},{"from":"lint","to":"merge"},{"from":"security","to":"merge"},{"from":"merge","to":"report"}]}'></div>
+
+<h3 class="sub-heading">16.9.3 领域 Skill：行业知识包</h3>
+
+<p>领域 Skill 是金字塔顶端——它不是几个工具的组合，而是<strong>一个行业的完整知识框架</strong>。一个金融领域 Skill 可能包含合规检查、风控计算、报表生成等 10+ 个复合 Skill，以及金融法规的领域知识：</p>
+
+<div class="code-block"><pre># skills/domain/finance-advisor/skill.yml — 领域 Skill 示例
+name: finance-advisor
+version: 1.0.0
+description: 金融顾问技能包，包含合规检查、风控分析和报表生成
+layer: domain
+triggers: ["投资", "风险评估", "合规", "财报", "K线", "理财"]
+
+sub_skills:
+  - compliance_checker     # 合规检查（复合 Skill）
+  - risk_analyzer          # 风控分析（复合 Skill）
+  - report_generator       # 报表生成（复合 Skill）
+
+domain_knowledge: |
+  ## 金融合规规则
+  - 所有投资建议必须附带风险提示
+  - 不得推荐具体个股（合规红线）
+  - 用户资产配置需遵循"适当性原则"
+  - 引用数据需标注来源和时效性
+
+  ## 风控计算规则
+  - 夏普比率 > 1.0 才算优质策略
+  - 最大回撤 > 30% 需特别警示
+  - 杠杆倍数 > 3x 需风险提示
+
+  ## WaLiCode 对应模式
+  - DomainPackage：行业配置包
+  - ComplianceGuard：合规红线拦截
+  - RiskThresholdGuard：风控阈值告警
+
+permissions:
+  - requires_approval: true    # 领域 Skill 需审批才能启用
+  - audit_log: true            # 所有调用需审计日志
+  - data_classification: financial_confidential</pre></div>
+
+<div class="tip-banner">
+<div class="banner-title">💡 金字塔原则</div>
+<p>底层越通用越好（read_file 跨所有项目可用），顶层越专业越好（finance-advisor 只在金融场景有用）。企业 Agent 应<strong>自下而上构建</strong>——先把基础 Skill 打磨好，再组装复合 Skill，最后才封装领域 Skill。不要跳层——没有稳固的基础 Skill，复合 Skill 就是空中楼阁。</p>
+</div>
+
+<!-- ===== 12.10 Skill 的沉淀与演进 ===== -->
+<h2 class="section-heading">16.10 Skill 的沉淀与演进</h2>
+
+<p>Skill 不是一次设计就完成的，它像代码一样有<strong>版本迭代</strong>的生命周期。好的 Skill 来自项目实践的<strong>反复提炼</strong>——从临时脚本 → 内部最佳实践 → 可复用 Skill 包。</p>
+
+<div class="flowchart-container" data-flowchart='{"nodes":[{"id":"project","label":"项目实践\n发现重复模式","type":"start"},{"id":"extract","label":"提取模式\n抽象共性逻辑","type":"process"},{"id":"v1","label":"Skill v0.1\n内部验证版","type":"process"},{"id":"feedback","label":"项目反馈\nBug / 缺失功能 / 新需求","type":"decision"},{"id":"iterate","label":"版本迭代\nv0.2 → v1.0 → v2.0","type":"process"},{"id":"stable","label":"稳定版 Skill\n跨项目复用","type":"end"}],"edges":[{"from":"project","to":"extract"},{"from":"extract","to":"v1"},{"from":"v1","to":"feedback"},{"from":"feedback","to":"iterate"},{"from":"iterate","to":"feedback"},{"from":"feedback","to":"stable"}]}'></div>
+
+<h3 class="sub-heading">16.10.1 从项目中提炼 Skill 的四步流程</h3>
+
+<div class="comparison-table">
+<table>
+<thead>
+<tr><th>步骤</th><th>动作</th><th>产出</th><th>WaLiCode 对应</th></tr>
+</thead>
+<tbody>
+<tr><td>1. 模式识别</td><td>发现项目中重复出现的工具组合模式</td><td>模式列表（如：每次都先读文件再 lint）</td><td>PatternMining</td></tr>
+<tr><td>2. 抽象提炼</td><td>把模式抽象为通用 Skill，去除项目特有逻辑</td><td>Skill YAML + 知识层</td><td>AbstractionLayer</td></tr>
+<tr><td>3. 验证打磨</td><td>在 2~3 个项目中试用，收集反馈</td><td>反馈清单 + Bug 修复</td><td>IterativeRefinement</td></tr>
+<tr><td>4. 发布复用</td><td>稳定后发布到 Skill 市场 / 内部仓库</td><td>版本号 + Changelog</td><td>ReleasePipeline</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># 步骤 1：模式识别 — 从项目日志中提取重复模式
+import re
+from collections import Counter
+
+def extract_patterns(execution_logs: list[str]) -> list[dict]:
+    """从 Agent 执行日志中识别重复的工具调用模式"""
+    # 解析工具调用序列
+    sequences = []
+    current_seq = []
+    for log in execution_logs:
+        if "tool_call:" in log:
+            tool_name = re.search(r"tool_call: (\w+)", log).group(1)
+            current_seq.append(tool_name)
+        elif "response:" in log:
+            if current_seq:
+                sequences.append(tuple(current_seq))
+                current_seq = []
+
+    # 统计高频模式（长度 >= 2）
+    pattern_counter = Counter(
+        seq for seq in sequences if len(seq) >= 2
+    )
+    return [
+        {"pattern": list(p), "count": c}
+        for p, c in pattern_counter.most_common(5)
+    ]
+
+# 示例输出
+patterns = extract_patterns(logs)
+# [
+#   {"pattern": ["read_file", "lint_check", "security_scan"], "count": 23},
+#   {"pattern": ["read_file", "generate_report"], "count": 15},
+#   {"pattern": ["get_weather", "get_clothing_advice"], "count": 12},
+# ]</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// 步骤 1：模式识别 — 从项目日志中提取重复模式
+import * as re from 'regex';
+
+interface PatternResult {
+  pattern: string[];
+  count: number;
+}
+
+function extractPatterns(executionLogs: string[]): PatternResult[] {
+  /** 从 Agent 执行日志中识别重复的工具调用模式 */
+  // 解析工具调用序列
+  const sequences: string[][] = [];
+  let currentSeq: string[] = [];
+
+  for (const log of executionLogs) {
+    if (log.includes('tool_call:')) {
+      const match = log.match(/tool_call: (\w+)/);
+      if (match) currentSeq.push(match[1]);
+    } else if (log.includes('response:')) {
+      if (currentSeq.length &gt; 0) {
+        sequences.push([...currentSeq]);
+        currentSeq = [];
+      }
+    }
+  }
+
+  // 统计高频模式（长度 &gt;= 2）
+  const counter = new Map&lt;string, number&gt;();
+  for (const seq of sequences) {
+    if (seq.length &gt;= 2) {
+      const key = seq.join(' → ');
+      counter.set(key, (counter.get(key) || 0) + 1);
+    }
+  }
+
+  return Array.from(counter.entries())
+    .map(([key, count]) =&gt; ({ pattern: key.split(' → '), count }))
+    .sort((a, b) =&gt; b.count - a.count)
+    .slice(0, 5);
+}
+
+// 示例输出
+const patterns = extractPatterns(logs);
+// [
+//   { pattern: ["read_file", "lint_check", "security_scan"], count: 23 },
+//   { pattern: ["read_file", "generate_report"], count: 15 },
+//   { pattern: ["get_weather", "get_clothing_advice"], count: 12 },
+// ]
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// 步骤 1：模式识别 — 从项目日志中提取重复模式
+func ExtractPatterns(executionLogs []string) []map[string]interface{} {
+	/** 从 Agent 执行日志中识别重复的工具调用模式 */
+	// 解析工具调用序列
+	var sequences [][]string
+	var currentSeq []string
+
+	toolCallRegex := regexp.MustCompile(`tool_call: (\w+)`)
+
+	for _, log := range executionLogs {
+		if strings.Contains(log, "tool_call:") {
+			match := toolCallRegex.FindStringSubmatch(log)
+			if len(match) &gt; 1 {
+				currentSeq = append(currentSeq, match[1])
+			}
+		} else if strings.Contains(log, "response:") {
+			if len(currentSeq) &gt; 0 {
+				sequences = append(sequences, currentSeq)
+				currentSeq = nil
+			}
+		}
+	}
+
+	// 统计高频模式（长度 &gt;= 2）
+	counter := make(map[string]int)
+	patternMap := make(map[string][]string)
+	for _, seq := range sequences {
+		if len(seq) &gt;= 2 {
+			key := strings.Join(seq, " → ")
+			counter[key]++
+			patternMap[key] = seq
+		}
+	}
+
+	type kv struct {
+		key   string
+		count int
+	}
+	var sorted []kv
+	for k, v := range counter {
+		sorted = append(sorted, kv{k, v})
+	}
+	sort.Slice(sorted, func(i, j int) bool {
+		return sorted[i].count &gt; sorted[j].count
+	})
+
+	var result []map[string]interface{}
+	for i, kv := range sorted {
+		if i &gt;= 5 {
+			break
+		}
+		result = append(result, map[string]interface{}{
+			"pattern": patternMap[kv.key],
+			"count":   kv.count,
+		})
+	}
+	return result
+}
+
+// 示例输出
+// patterns := ExtractPatterns(logs)
+// [
+//   {"pattern": ["read_file", "lint_check", "security_scan"], "count": 23},
+//   {"pattern": ["read_file", "generate_report"], "count": 15},
+//   {"pattern": ["get_weather", "get_clothing_advice"], "count": 12},
+// ]
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+// 步骤 1：模式识别 — 从项目日志中提取重复模式
+public class PatternExtractor {
+
+    public static List&lt;Map&lt;String, Object&gt;&gt; extractPatterns(List&lt;String&gt; executionLogs) {
+        /** 从 Agent 执行日志中识别重复的工具调用模式 */
+        // 解析工具调用序列
+        List&lt;List&lt;String&gt;&gt; sequences = new ArrayList&lt;&gt;();
+        List&lt;String&gt; currentSeq = new ArrayList&lt;&gt;();
+
+        Pattern toolCallPattern = Pattern.compile("tool_call: (\\\\w+)");
+
+        for (String log : executionLogs) {
+            if (log.contains("tool_call:")) {
+                Matcher matcher = toolCallPattern.matcher(log);
+                if (matcher.find()) {
+                    currentSeq.add(matcher.group(1));
+                }
+            } else if (log.contains("response:")) {
+                if (!currentSeq.isEmpty()) {
+                    sequences.add(new ArrayList&lt;&gt;(currentSeq));
+                    currentSeq.clear();
+                }
+            }
+        }
+
+        // 统计高频模式（长度 &gt;= 2）
+        Map&lt;String, Integer&gt; counter = new HashMap&lt;&gt;();
+        Map&lt;String, List&lt;String&gt;&gt; patternMap = new HashMap&lt;&gt;();
+
+        for (List&lt;String&gt; seq : sequences) {
+            if (seq.size() &gt;= 2) {
+                String key = String.join(" → ", seq);
+                counter.merge(key, 1, Integer::sum);
+                patternMap.put(key, seq);
+            }
+        }
+
+        return counter.entrySet().stream()
+            .sorted((a, b) -&gt; b.getValue().compareTo(a.getValue()))
+            .limit(5)
+            .map(e -&gt; {
+                Map&lt;String, Object&gt; m = new LinkedHashMap&lt;&gt;();
+                m.put("pattern", patternMap.get(e.getKey()));
+                m.put("count", e.getValue());
+                return m;
+            })
+            .collect(Collectors.toList());
+    }
+}
+
+// 示例输出
+// List&lt;Map&lt;String, Object&gt;&gt; patterns = PatternExtractor.extractPatterns(logs);
+// [
+//   {pattern: ["read_file", "lint_check", "security_scan"], count: 23},
+//   {pattern: ["read_file", "generate_report"], count: 15},
+//   {pattern: ["get_weather", "get_clothing_advice"], count: 12},
+// ]
+</pre></div>
+</div>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># 步骤 2：抽象提炼 — 把模式转化为 Skill YAML
+def pattern_to_skill_yaml(pattern: list[str], count: int) -> str:
+    """将高频工具调用模式转化为 Skill 定义模板"""
+    skill_name = f"{pattern[0]}-workflow"
+    tools_yaml = []
+    for i, tool in enumerate(pattern):
+        tools_yaml.append(f"""  - name: {tool}
+    description: 第{i+1}步：{tool}
+    parameters:
+      input_from_previous: {{ type: string, default: null }}""")
+
+    knowledge = "## 调用策略\n" + "\n".join(
+        f"{i+1}. 调用 {tool}" for i, tool in enumerate(pattern)
+    )
+
+    return f"""name: {skill_name}
+version: 0.1.0
+description: 从 {count} 次项目实践中提炼的工具编排模式
+layer: compound
+triggers: ["{pattern[0]}"]
+
+tools:
+{chr(10).join(tools_yaml)}
+
+knowledge: |
+{knowledge}"""
+
+# 输出：code-reviewer 的初始 YAML 定义</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// 步骤 2：抽象提炼 — 把模式转化为 Skill YAML
+function patternToSkillYaml(pattern: string[], count: number): string {
+  /** 将高频工具调用模式转化为 Skill 定义模板 */
+  const skillName = `${pattern[0]}-workflow`;
+
+  const toolsYaml: string[] = [];
+  for (let i = 0; i &lt; pattern.length; i++) {
+    toolsYaml.push(
+      `  - name: ${pattern[i]}` +
+      `\n    description: 第${i + 1}步：${pattern[i]}` +
+      `\n    parameters:` +
+      `\n      input_from_previous: { type: string, default: null }`
+    );
+  }
+
+  const knowledge = '## 调用策略\n' +
+    pattern.map((tool, i) =&gt; `${i + 1}. 调用 ${tool}`).join('\n');
+
+  return `name: ${skillName}
+version: 0.1.0
+description: 从 ${count} 次项目实践中提炼的工具编排模式
+layer: compound
+triggers: ["${pattern[0]}"]
+
+tools:
+${toolsYaml.join('\n')}
+
+knowledge: |
+${knowledge}`;
+}
+
+// 输出：code-reviewer 的初始 YAML 定义
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// 步骤 2：抽象提炼 — 把模式转化为 Skill YAML
+func PatternToSkillYaml(pattern []string, count int) string {
+	/** 将高频工具调用模式转化为 Skill 定义模板 */
+	skillName := fmt.Sprintf("%s-workflow", pattern[0])
+
+	var toolsYaml []string
+	for i, tool := range pattern {
+		toolsYaml = append(toolsYaml, fmt.Sprintf(
+			"  - name: %s\n    description: 第%d步：%s\n    parameters:\n      input_from_previous: { type: string, default: null }",
+			tool, i+1, tool,
+		))
+	}
+
+	var steps []string
+	for i, tool := range pattern {
+		steps = append(steps, fmt.Sprintf("%d. 调用 %s", i+1, tool))
+	}
+	knowledge := "## 调用策略\n" + strings.Join(steps, "\n")
+
+	return fmt.Sprintf(`name: %s
+version: 0.1.0
+description: 从 %d 次项目实践中提炼的工具编排模式
+layer: compound
+triggers: ["%s"]
+
+tools:
+%s
+
+knowledge: |
+%s`, skillName, count, pattern[0], strings.Join(toolsYaml, "\n"), knowledge)
+}
+
+// 输出：code-reviewer 的初始 YAML 定义
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+
+// 步骤 2：抽象提炼 — 把模式转化为 Skill YAML
+public class PatternToYaml {
+
+    public static String patternToSkillYaml(List&lt;String&gt; pattern, int count) {
+        /** 将高频工具调用模式转化为 Skill 定义模板 */
+        String skillName = pattern.get(0) + "-workflow";
+
+        StringBuilder toolsYaml = new StringBuilder();
+        for (int i = 0; i &lt; pattern.size(); i++) {
+            toolsYaml.append(String.format(
+                "  - name: %s\n    description: 第%d步：%s\n    parameters:\n      input_from_previous: { type: string, default: null }%s",
+                pattern.get(i), i + 1, pattern.get(i),
+                i &lt; pattern.size() - 1 ? "\n" : ""
+            ));
+        }
+
+        StringBuilder steps = new StringBuilder();
+        for (int i = 0; i &lt; pattern.size(); i++) {
+            steps.append(String.format("%d. 调用 %s", i + 1, pattern.get(i)));
+            if (i &lt; pattern.size() - 1) steps.append("\n");
+        }
+        String knowledge = "## 调用策略\n" + steps.toString();
+
+        return String.format(
+            "name: %s\nversion: 0.1.0\ndescription: 从 %d 次项目实践中提炼的工具编排模式\n" +
+            "layer: compound\ntriggers: [\"%s\"]\n\ntools:\n%s\n\nknowledge: |\n%s",
+            skillName, count, pattern.get(0), toolsYaml.toString(), knowledge
+        );
+    }
+}
+
+// 输出：code-reviewer 的初始 YAML 定义
+</pre></div>
+</div>
+
+<h3 class="sub-heading">16.10.2 Skill 的版本迭代策略</h3>
+
+<p>Skill 版本号遵循<strong>语义化版本</strong>（SemVer）：<code>MAJOR.MINOR.PATCH</code></p>
+
+<div class="comparison-table">
+<table>
+<thead>
+<tr><th>版本变化</th><th>含义</th><th>示例</th><th>兼容性</th></tr>
+</thead>
+<tbody>
+<tr><td>PATCH (x.x.Z)</td><td>Bug 修复、文档更新</td><td>1.0.0 → 1.0.1</td><td>完全兼容，用户无感</td></tr>
+<tr><td>MINOR (x.Y.z)</td><td>新增工具/功能，不破坏现有调用</td><td>1.0.1 → 1.1.0</td><td>向后兼容，新功能可选</td></tr>
+<tr><td>MAJOR (X.y.z)</td><td>重构调用策略、删除工具、改变行为</td><td>1.1.0 → 2.0.0</td><td>不兼容，需迁移</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># skills/weather-advisor/CHANGELOG.yml — Skill 版本变更记录
+versions:
+  - version: 2.0.0
+    date: 2025-03-15
+    changes:
+      - "MAJOR: 重构调用策略，支持多天天气批量查询"
+      - "MAJOR: 新增 get_travel_advice 工具"
+      - "MINOR: 穿衣建议增加雾霾场景"
+    migration_note: "多天查询需要传 date_list 参数，旧 date 参数仍兼容"
+
+  - version: 1.1.0
+    date: 2025-01-20
+    changes:
+      - "MINOR: 新增紫外线指数提醒"
+      - "PATCH: 修复 date='tomorrow' 解析错误"
+
+  - version: 1.0.0
+    date: 2024-11-01
+    changes:
+      - "初始稳定版本发布"
+      - "包含 get_weather + get_clothing_advice"
+
+# 版本管理器：自动处理兼容性
+class SkillVersionManager:
+    def __init__(self):
+        self.installed: dict = {}  # skill_name -> version
+
+    def check_compatibility(self, skill_name: str, required_version: str) -> bool:
+        """检查已安装版本是否满足需求"""
+        installed = self.installed.get(skill_name)
+        if not installed:
+            return False
+        # SemVer 兼容性检查
+        req_major, req_minor, req_patch = map(int, required_version.split("."))
+        inst_major, inst_minor, inst_patch = map(int, installed.split("."))
+        # MAJOR 必须一致，MINOR >= 要求
+        return inst_major == req_major and inst_minor >= req_minor
+
+    def upgrade(self, skill_name: str, target_version: str) -> dict:
+        """升级 Skill，返回迁移指南"""
+        current = self.installed.get(skill_name)
+        if not current:
+            return {"error": f"Skill {skill_name} 未安装"}
+
+        # 加载 CHANGELOG，检查是否需要迁移
+        changelog = self._load_changelog(skill_name)
+        migrations = []
+        for entry in changelog:
+            if self._version_between(entry["version"], current, target_version):
+                if any(c.startswith("MAJOR") for c in entry["changes"]):
+                    migrations.append(entry)
+
+        self.installed[skill_name] = target_version
+        return {
+            "upgraded": f"{current} → {target_version}",
+            "migration_steps": migrations
+        }</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// skills/weather-advisor/CHANGELOG.yml — Skill 版本变更记录
+/*
+versions:
+  - version: 2.0.0
+    date: 2025-03-15
+    changes:
+      - "MAJOR: 重构调用策略，支持多天天气批量查询"
+      - "MAJOR: 新增 get_travel_advice 工具"
+      - "MINOR: 穿衣建议增加雾霾场景"
+    migration_note: "多天查询需要传 date_list 参数，旧 date 参数仍兼容"
+  - version: 1.1.0
+    date: 2025-01-20
+    changes:
+      - "MINOR: 新增紫外线指数提醒"
+      - "PATCH: 修复 date='tomorrow' 解析错误"
+  - version: 1.0.0
+    date: 2024-11-01
+    changes:
+      - "初始稳定版本发布"
+      - "包含 get_weather + get_clothing_advice"
+*/
+
+// 版本管理器：自动处理兼容性
+class SkillVersionManager {
+  private installed: Map&lt;string, string&gt; = new Map();
+
+  checkCompatibility(skillName: string, requiredVersion: string): boolean {
+    /** 检查已安装版本是否满足需求 */
+    const installed = this.installed.get(skillName);
+    if (!installed) return false;
+    // SemVer 兼容性检查
+    const [reqMajor, reqMinor, reqPatch] = requiredVersion.split('.').map(Number);
+    const [instMajor, instMinor, instPatch] = installed.split('.').map(Number);
+    // MAJOR 必须一致，MINOR &gt;= 要求
+    return instMajor === reqMajor && instMinor &gt;= reqMinor;
+  }
+
+  upgrade(skillName: string, targetVersion: string): Record&lt;string, unknown&gt; {
+    /** 升级 Skill，返回迁移指南 */
+    const current = this.installed.get(skillName);
+    if (!current) return { error: `Skill ${skillName} 未安装` };
+
+    // 加载 CHANGELOG，检查是否需要迁移
+    const changelog = this.loadChangelog(skillName);
+    const migrations = changelog.filter(entry =&gt;
+      this.versionBetween(entry.version, current, targetVersion) &&
+      entry.changes.some((c: string) =&gt; c.startsWith('MAJOR'))
+    );
+
+    this.installed.set(skillName, targetVersion);
+    return {
+      upgraded: `${current} → ${targetVersion}`,
+      migration_steps: migrations
+    };
+  }
+
+  private loadChangelog(skillName: string): any[] { /* ... */ return []; }
+  private versionBetween(v: string, from: string, to: string): boolean { /* ... */ return true; }
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// skills/weather-advisor/CHANGELOG.yml — Skill 版本变更记录
+// versions:
+//   - version: 2.0.0
+//     date: 2025-03-15
+//     changes:
+//       - "MAJOR: 重构调用策略，支持多天天气批量查询"
+//       - "MAJOR: 新增 get_travel_advice 工具"
+//       - "MINOR: 穿衣建议增加雾霾场景"
+//     migration_note: "多天查询需要传 date_list 参数，旧 date 参数仍兼容"
+//   - version: 1.1.0
+//     date: 2025-01-20
+//     changes:
+//       - "MINOR: 新增紫外线指数提醒"
+//       - "PATCH: 修复 date='tomorrow' 解析错误"
+//   - version: 1.0.0
+//     date: 2024-11-01
+//     changes:
+//       - "初始稳定版本发布"
+//       - "包含 get_weather + get_clothing_advice"
+
+// 版本管理器：自动处理兼容性
+type SkillVersionManager struct {
+	Installed map[string]string
+}
+
+func (m *SkillVersionManager) CheckCompatibility(skillName, requiredVersion string) bool {
+	installed, ok := m.Installed[skillName]
+	if !ok {
+		return false
+	}
+	// SemVer 兼容性检查
+	reqParts := strings.Split(requiredVersion, ".")
+	instParts := strings.Split(installed, ".")
+	reqMajor, _ := strconv.Atoi(reqParts[0])
+	reqMinor, _ := strconv.Atoi(reqParts[1])
+	instMajor, _ := strconv.Atoi(instParts[0])
+	instMinor, _ := strconv.Atoi(instParts[1])
+	// MAJOR 必须一致，MINOR &gt;= 要求
+	return instMajor == reqMajor && instMinor &gt;= reqMinor
+}
+
+func (m *SkillVersionManager) Upgrade(skillName, targetVersion string) map[string]interface{} {
+	current, ok := m.Installed[skillName]
+	if !ok {
+		return map[string]interface{}{"error": fmt.Sprintf("Skill %s 未安装", skillName)}
+	}
+
+	// 加载 CHANGELOG，检查是否需要迁移
+	changelog := m.loadChangelog(skillName)
+	var migrations []map[string]interface{}
+	for _, entry := range changelog {
+		if m.versionBetween(entry["version"].(string), current, targetVersion) {
+			changes, _ := entry["changes"].([]interface{})
+			for _, c := range changes {
+				if strings.HasPrefix(c.(string), "MAJOR") {
+					migrations = append(migrations, entry)
+					break
+				}
+			}
+		}
+	}
+
+	m.Installed[skillName] = targetVersion
+	return map[string]interface{}{
+		"upgraded":         fmt.Sprintf("%s → %s", current, targetVersion),
+		"migration_steps":  migrations,
+	}
+}
+
+func (m *SkillVersionManager) loadChangelog(skillName string) []map[string]interface{} { /* ... */ return nil }
+func (m *SkillVersionManager) versionBetween(v, from, to string) bool { /* ... */ return true }
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+
+// skills/weather-advisor/CHANGELOG.yml — Skill 版本变更记录
+/*
+versions:
+  - version: 2.0.0
+    date: 2025-03-15
+    changes:
+      - "MAJOR: 重构调用策略，支持多天天气批量查询"
+      - "MAJOR: 新增 get_travel_advice 工具"
+      - "MINOR: 穿衣建议增加雾霾场景"
+    migration_note: "多天查询需要传 date_list 参数，旧 date 参数仍兼容"
+  - version: 1.1.0
+    date: 2025-01-20
+    changes:
+      - "MINOR: 新增紫外线指数提醒"
+      - "PATCH: 修复 date='tomorrow' 解析错误"
+  - version: 1.0.0
+    date: 2024-11-01
+    changes:
+      - "初始稳定版本发布"
+      - "包含 get_weather + get_clothing_advice"
+*/
+
+// 版本管理器：自动处理兼容性
+public class SkillVersionManager {
+    private Map&lt;String, String&gt; installed = new HashMap&lt;&gt;();
+
+    public boolean checkCompatibility(String skillName, String requiredVersion) {
+        /** 检查已安装版本是否满足需求 */
+        String installedVersion = installed.get(skillName);
+        if (installedVersion == null) return false;
+        // SemVer 兼容性检查
+        String[] reqParts = requiredVersion.split("\\.");
+        String[] instParts = installedVersion.split("\\.");
+        int reqMajor = Integer.parseInt(reqParts[0]);
+        int reqMinor = Integer.parseInt(reqParts[1]);
+        int instMajor = Integer.parseInt(instParts[0]);
+        int instMinor = Integer.parseInt(instParts[1]);
+        // MAJOR 必须一致，MINOR &gt;= 要求
+        return instMajor == reqMajor && instMinor &gt;= reqMinor;
+    }
+
+    public Map&lt;String, Object&gt; upgrade(String skillName, String targetVersion) {
+        /** 升级 Skill，返回迁移指南 */
+        String current = installed.get(skillName);
+        if (current == null) {
+            return Map.of("error", "Skill " + skillName + " 未安装");
+        }
+
+        // 加载 CHANGELOG，检查是否需要迁移
+        List&lt;Map&lt;String, Object&gt;&gt; changelog = loadChangelog(skillName);
+        List&lt;Map&lt;String, Object&gt;&gt; migrations = new ArrayList&lt;&gt;();
+        for (var entry : changelog) {
+            if (versionBetween((String) entry.get("version"), current, targetVersion)) {
+                List&lt;String&gt; changes = (List&lt;String&gt;) entry.get("changes");
+                if (changes.stream().anyMatch(c -&gt; c.startsWith("MAJOR"))) {
+                    migrations.add(entry);
+                }
+            }
+        }
+
+        installed.put(skillName, targetVersion);
+        Map&lt;String, Object&gt; result = new HashMap&lt;&gt;();
+        result.put("upgraded", current + " → " + targetVersion);
+        result.put("migration_steps", migrations);
+        return result;
+    }
+
+    private List&lt;Map&lt;String, Object&gt;&gt; loadChangelog(String skillName) { /* ... */ return Collections.emptyList(); }
+    private boolean versionBetween(String v, String from, String to) { /* ... */ return true; }
+}
+</pre></div>
+</div>
+
+<div class="tip-banner">
+<div class="banner-title">💡 沉淀优先级</div>
+<p>不要一开始就追求完美的 Skill 设计。WaLiCode 的 <strong>IterativeRefinement</strong> 模式告诉我们：先让 Agent 在项目中跑起来，观察它反复使用哪些工具组合，再把这些组合提炼成 Skill。项目实践是最好的 Skill 设计师——你只是把最佳实践<strong>固化</strong>下来。</p>
+</div>
+
+<!-- ===== 12.11 Skill 的权限与安全 ===== -->
+<h2 class="section-heading">16.11 Skill 的权限与安全</h2>
+
+<p>Skill 越强大，潜在风险越大。一个可以删除文件的 Skill 如果不加限制，Agent 可能误删关键数据。本章引入<strong>五层安全架构</strong>——参考 WaLiCode 的 permissionGuard 设计模式，给每一层加上护栏：</p>
+
+<div class="flowchart-container" data-flowchart='{"nodes":[{"id":"l1","label":"Layer 1：声明式权限\nYAML 中声明所需权限\nnetwork / filesystem / email / payment","type":"start"},{"id":"l2","label":"Layer 2：运行时拦截\npermissionGuard 检查每次调用\n白名单 + 黑名单","type":"process"},{"id":"l3","label":"Layer 3：审批机制\n危险操作需用户确认\nrm / send_email / payment","type":"decision"},{"id":"l4","label":"Layer 4：审计日志\n记录所有 Skill 调用\nwho / when / what / result","type":"process"},{"id":"l5","label":"Layer 5：沙箱隔离\n危险 Skill 在沙箱中执行\n限制网络 + 文件系统访问","type":"end"}],"edges":[{"from":"l1","to":"l2"},{"from":"l2","to":"l3"},{"from":"l3","to":"l4"},{"from":"l4","to":"l5"}]}'></div>
+
+<div class="comparison-table">
+<table>
+<thead>
+<tr><th>安全层</th><th>机制</th><th>拦截时机</th><th>示例</th><th>WaLiCode 对应</th></tr>
+</thead>
+<tbody>
+<tr><td>Layer 1 声明式</td><td>YAML 中声明 permissions</td><td>Skill 注册时</td><td>network: true, filesystem: write</td><td>PermissionDeclaration</td></tr>
+<tr><td>Layer 2 运行时拦截</td><td>permissionGuard 中间件</td><td>每次工具调用前</td><td>拦截 path_traversal、SSRF</td><td>RuntimeGuard</td></tr>
+<tr><td>Layer 3 审批机制</td><td>危险操作暂停，等用户确认</td><td>高危操作执行前</td><td>删除文件、发送邮件需 /approve</td><td>ApprovalGate</td></tr>
+<tr><td>Layer 4 审计日志</td><td>结构化记录每次调用</td><td>调用完成后</td><td>skill_audit_log 表</td><td>AuditTrail</td></tr>
+<tr><td>Layer 5 沙箱隔离</td><td>Docker/VM 限制资源访问</td><td>Skill 执行期间</td><td>payment Skill 在沙箱中运行</td><td>SandboxExecutor</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 class="sub-heading">16.11.1 Layer 1：声明式权限</h3>
+
+<p>每个 Skill 在 YAML 中声明自己需要哪些权限——这是<strong>最小权限原则</strong>的起点：</p>
+
+<div class="code-block"><pre># 声明式权限定义
+# skills/file-manager/skill.yml
+name: file-manager
+version: 1.0.0
+description: 文件管理技能，支持读写删除操作
+permissions:
+  filesystem:
+    read: true       # 需要读取文件
+    write: true      # 需要写入文件
+    delete: false    # 不允许删除（即使有工具也不给权限）
+  network: false     # 不需要网络访问
+  email: false       # 不需要发送邮件
+
+danger_level: medium  # low / medium / high / critical
+requires_approval:    # 哪些操作需要审批
+  - filesystem.write  # 写文件需审批
+  # filesystem.delete 不在列表中——因为权限已禁止</pre></div>
+
+<h3 class="sub-heading">16.11.2 Layer 2：运行时拦截（permissionGuard）</h3>
+
+<p>声明只是声明，<strong>运行时拦截</strong>才是真正的防线。permissionGuard 是一个中间件，在每次工具调用前检查权限：</p>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># permissionGuard 中间件实现
+class PermissionGuard:
+    """WaLiCode 运行时拦截模式——在工具调用前检查权限"""
+
+    # 黑名单：永远禁止的操作
+    BLOCKED_OPERATIONS = {
+        "rm_rf": "禁止递归删除",
+        "eval": "禁止动态代码执行",
+        "exec_shell": "禁止直接执行 shell 命令（除非白名单）",
+    }
+
+    # 白名单：特定 Skill 的允许操作
+    ALLOWED_PER_SKILL = {
+        "file-manager": {
+            "filesystem.read": True,
+            "filesystem.write": True,
+            "filesystem.delete": False,
+        },
+        "weather-advisor": {
+            "network.http_get": True,
+            "network.http_post": False,
+        },
+    }
+
+    def check(self, skill_name: str, operation: str, params: dict) -> dict:
+        """检查权限，返回 allow/deny/need_approval"""
+        # 1. 黑名单检查（最高优先级）
+        if operation in self.BLOCKED_OPERATIONS:
+            return {
+                "status": "denied",
+                "reason": self.BLOCKED_OPERATIONS[operation]
+            }
+
+        # 2. 白名单检查
+        skill_perms = self.ALLOWED_PER_SKILL.get(skill_name, {})
+        if not skill_perms.get(operation, False):
+            return {
+                "status": "denied",
+                "reason": f"Skill {skill_name} 未获得 {operation} 权限"
+            }
+
+        # 3. 参数级安全检查（如路径穿越、SSRF）
+        if "path" in params:
+            if ".." in params["path"] or params["path"].startswith("/etc"):
+                return {"status": "denied", "reason": "路径穿越攻击被拦截"}
+
+        if "url" in params:
+            blocked_hosts = ["localhost", "127.0.0.1", "0.0.0.0", "internal."]
+            if any(h in params["url"] for h in blocked_hosts):
+                return {"status": "denied", "reason": "SSRF 攻击被拦截"}
+
+        # 4. 审批检查
+        if operation in self.NEEDS_APPROVAL.get(skill_name, []):
+            return {"status": "need_approval", "operation": operation}
+
+        return {"status": "allow"}</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// permissionGuard 中间件实现
+class PermissionGuard {
+  /** WaLiCode 运行时拦截模式——在工具调用前检查权限 */
+
+  // 黑名单：永远禁止的操作
+  private readonly BLOCKED_OPERATIONS: Record&lt;string, string&gt; = {
+    rm_rf: '禁止递归删除',
+    eval: '禁止动态代码执行',
+    exec_shell: '禁止直接执行 shell 命令（除非白名单）',
+  };
+
+  // 白名单：特定 Skill 的允许操作
+  private readonly ALLOWED_PER_SKILL: Record&lt;string, Record&lt;string, boolean&gt;&gt; = {
+    'file-manager': {
+      'filesystem.read': true,
+      'filesystem.write': true,
+      'filesystem.delete': false,
+    },
+    'weather-advisor': {
+      'network.http_get': true,
+      'network.http_post': false,
+    },
+  };
+
+  private readonly NEEDS_APPROVAL: Record&lt;string, string[]&gt; = {};
+
+  check(skillName: string, operation: string, params: Record&lt;string, unknown&gt;): {
+    status: string; reason?: string; operation?: string;
+  } {
+    /** 检查权限，返回 allow/deny/need_approval */
+    // 1. 黑名单检查（最高优先级）
+    if (this.BLOCKED_OPERATIONS[operation]) {
+      return { status: 'denied', reason: this.BLOCKED_OPERATIONS[operation] };
+    }
+
+    // 2. 白名单检查
+    const skillPerms = this.ALLOWED_PER_SKILL[skillName] || {};
+    if (!skillPerms[operation]) {
+      return {
+        status: 'denied',
+        reason: `Skill ${skillName} 未获得 ${operation} 权限`,
+      };
+    }
+
+    // 3. 参数级安全检查（如路径穿越、SSRF）
+    if (params.path) {
+      const path = params.path as string;
+      if (path.includes('..') || path.startsWith('/etc')) {
+        return { status: 'denied', reason: '路径穿越攻击被拦截' };
+      }
+    }
+
+    if (params.url) {
+      const url = params.url as string;
+      const blockedHosts = ['localhost', '127.0.0.1', '0.0.0.0', 'internal.'];
+      if (blockedHosts.some(h =&gt; url.includes(h))) {
+        return { status: 'denied', reason: 'SSRF 攻击被拦截' };
+      }
+    }
+
+    // 4. 审批检查
+    const needsApproval = this.NEEDS_APPROVAL[skillName] || [];
+    if (needsApproval.includes(operation)) {
+      return { status: 'need_approval', operation };
+    }
+
+    return { status: 'allow' };
+  }
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// permissionGuard 中间件实现
+type PermissionGuard struct {
+	// 黑名单：永远禁止的操作
+	BlockedOperations map[string]string
+	// 白名单：特定 Skill 的允许操作
+	AllowedPerSkill map[string]map[string]bool
+	// 需审批的操作
+	NeedsApproval map[string][]string
+}
+
+func NewPermissionGuard() *PermissionGuard {
+	return &PermissionGuard{
+		BlockedOperations: map[string]string{
+			"rm_rf":      "禁止递归删除",
+			"eval":       "禁止动态代码执行",
+			"exec_shell": "禁止直接执行 shell 命令（除非白名单）",
+		},
+		AllowedPerSkill: map[string]map[string]bool{
+			"file-manager": {
+				"filesystem.read":   true,
+				"filesystem.write":  true,
+				"filesystem.delete": false,
+			},
+			"weather-advisor": {
+				"network.http_get":  true,
+				"network.http_post": false,
+			},
+		},
+		NeedsApproval: map[string][]string{},
+	}
+}
+
+func (g *PermissionGuard) Check(skillName, operation string, params map[string]interface{}) map[string]interface{} {
+	/** 检查权限，返回 allow/deny/need_approval */
+	// 1. 黑名单检查（最高优先级）
+	if reason, ok := g.BlockedOperations[operation]; ok {
+		return map[string]interface{}{"status": "denied", "reason": reason}
+	}
+
+	// 2. 白名单检查
+	skillPerms, ok := g.AllowedPerSkill[skillName]
+	if !ok || !skillPerms[operation] {
+		return map[string]interface{}{
+			"status": "denied",
+			"reason": fmt.Sprintf("Skill %s 未获得 %s 权限", skillName, operation),
+		}
+	}
+
+	// 3. 参数级安全检查（如路径穿越、SSRF）
+	if path, ok := params["path"].(string); ok {
+		if strings.Contains(path, "..") || strings.HasPrefix(path, "/etc") {
+			return map[string]interface{}{"status": "denied", "reason": "路径穿越攻击被拦截"}
+		}
+	}
+
+	if url, ok := params["url"].(string); ok {
+		blockedHosts := []string{"localhost", "127.0.0.1", "0.0.0.0", "internal."}
+		for _, h := range blockedHosts {
+			if strings.Contains(url, h) {
+				return map[string]interface{}{"status": "denied", "reason": "SSRF 攻击被拦截"}
+			}
+		}
+	}
+
+	// 4. 审批检查
+	for _, op := range g.NeedsApproval[skillName] {
+		if op == operation {
+			return map[string]interface{}{"status": "need_approval", "operation": operation}
+		}
+	}
+
+	return map[string]interface{}{"status": "allow"}
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+
+// permissionGuard 中间件实现
+public class PermissionGuard {
+    /** WaLiCode 运行时拦截模式——在工具调用前检查权限 */
+
+    // 黑名单：永远禁止的操作
+    private static final Map&lt;String, String&gt; BLOCKED_OPERATIONS = Map.of(
+        "rm_rf", "禁止递归删除",
+        "eval", "禁止动态代码执行",
+        "exec_shell", "禁止直接执行 shell 命令（除非白名单）"
+    );
+
+    // 白名单：特定 Skill 的允许操作
+    private static final Map&lt;String, Map&lt;String, Boolean&gt;&gt; ALLOWED_PER_SKILL = Map.of(
+        "file-manager", Map.of(
+            "filesystem.read", true,
+            "filesystem.write", true,
+            "filesystem.delete", false
+        ),
+        "weather-advisor", Map.of(
+            "network.http_get", true,
+            "network.http_post", false
+        )
+    );
+
+    private final Map&lt;String, List&lt;String&gt;&gt; needsApproval = new HashMap&lt;&gt;();
+
+    public Map&lt;String, Object&gt; check(String skillName, String operation, Map&lt;String, Object&gt; params) {
+        /** 检查权限，返回 allow/deny/need_approval */
+        // 1. 黑名单检查（最高优先级）
+        if (BLOCKED_OPERATIONS.containsKey(operation)) {
+            return Map.of("status", "denied", "reason", BLOCKED_OPERATIONS.get(operation));
+        }
+
+        // 2. 白名单检查
+        Map&lt;String, Boolean&gt; skillPerms = ALLOWED_PER_SKILL.getOrDefault(skillName, Collections.emptyMap());
+        if (!skillPerms.getOrDefault(operation, false)) {
+            return Map.of(
+                "status", "denied",
+                "reason", "Skill " + skillName + " 未获得 " + operation + " 权限"
+            );
+        }
+
+        // 3. 参数级安全检查（如路径穿越、SSRF）
+        if (params.containsKey("path")) {
+            String path = (String) params.get("path");
+            if (path.contains("..") || path.startsWith("/etc")) {
+                return Map.of("status", "denied", "reason", "路径穿越攻击被拦截");
+            }
+        }
+
+        if (params.containsKey("url")) {
+            String url = (String) params.get("url");
+            List&lt;String&gt; blockedHosts = List.of("localhost", "127.0.0.1", "0.0.0.0", "internal.");
+            if (blockedHosts.stream().anyMatch(url::contains)) {
+                return Map.of("status", "denied", "reason", "SSRF 攻击被拦截");
+            }
+        }
+
+        // 4. 审批检查
+        List&lt;String&gt; approvalList = needsApproval.getOrDefault(skillName, Collections.emptyList());
+        if (approvalList.contains(operation)) {
+            return Map.of("status", "need_approval", "operation", operation);
+        }
+
+        return Map.of("status", "allow");
+    }
+}
+</pre></div>
+</div>
+
+<h3 class="sub-heading">16.11.3 Layer 3：审批机制（ApprovalGate）</h3>
+
+<p>对于高危操作（删除文件、发送邮件、支付），Agent 必须<strong>暂停并等待用户确认</strong>：</p>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># 审批机制实现
+class ApprovalGate:
+    """WaLiCode ApprovalGate 模式——高危操作需用户确认"""
+
+    def __init__(self):
+        self.pending: dict = {}  # approval_id → operation details
+
+    def request_approval(self, skill_name: str, operation: str, params: dict) -> str:
+        """请求审批，返回 approval_id"""
+        approval_id = f"apr_{skill_name}_{operation}_{int(time.time())}"
+        self.pending[approval_id] = {
+            "skill": skill_name,
+            "operation": operation,
+            "params": params,
+            "status": "pending",
+            "created_at": time.time()
+        }
+        # 暂停执行，通知用户
+        print(f"⚠️ 需要审批: {skill_name} 想执行 {operation}")
+        print(f"   参数: {params}")
+        print(f"   请回复 /approve {approval_id} 或 /reject {approval_id}")
+        return approval_id
+
+    def handle_response(self, approval_id: str, approved: bool) -> dict:
+        """处理用户的审批响应"""
+        request = self.pending.get(approval_id)
+        if not request:
+            return {"error": "审批 ID 不存在"}
+
+        if approved:
+            request["status"] = "approved"
+            # 执行被暂停的操作
+            return {"status": "approved", "proceed": True}
+        else:
+            request["status"] = "rejected"
+            return {"status": "rejected", "proceed": False}
+
+# 使用示例
+guard_result = permission_guard.check("file-manager", "filesystem.write", {"path": "/data/report.csv"})
+if guard_result["status"] == "need_approval":
+    approval_id = approval_gate.request_approval("file-manager", "filesystem.write", {"path": "/data/report.csv"})
+    # Agent 等待用户响应...</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// 审批机制实现
+class ApprovalGate {
+  /** WaLiCode ApprovalGate 模式——高危操作需用户确认 */
+
+  private pending: Map&lt;string, Record&lt;string, unknown&gt;&gt; = new Map();
+
+  requestApproval(skillName: string, operation: string, params: Record&lt;string, unknown&gt;): string {
+    /** 请求审批，返回 approval_id */
+    const approvalId = `apr_${skillName}_${operation}_${Date.now()}`;
+    this.pending.set(approvalId, {
+      skill: skillName,
+      operation,
+      params,
+      status: 'pending',
+      created_at: Date.now(),
+    });
+    // 暂停执行，通知用户
+    console.log(`⚠️ 需要审批: ${skillName} 想执行 ${operation}`);
+    console.log(`   参数: ${JSON.stringify(params)}`);
+    console.log(`   请回复 /approve ${approvalId} 或 /reject ${approvalId}`);
+    return approvalId;
+  }
+
+  handleResponse(approvalId: string, approved: boolean): Record&lt;string, unknown&gt; {
+    /** 处理用户的审批响应 */
+    const request = this.pending.get(approvalId);
+    if (!request) return { error: '审批 ID 不存在' };
+
+    if (approved) {
+      request.status = 'approved';
+      return { status: 'approved', proceed: true };
+    } else {
+      request.status = 'rejected';
+      return { status: 'rejected', proceed: false };
+    }
+  }
+}
+
+// 使用示例
+const guardResult = permissionGuard.check('file-manager', 'filesystem.write', { path: '/data/report.csv' });
+if (guardResult.status === 'need_approval') {
+  const approvalId = approvalGate.requestApproval('file-manager', 'filesystem.write', { path: '/data/report.csv' });
+  // Agent 等待用户响应...
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"fmt"
+	"time"
+)
+
+// 审批机制实现
+type ApprovalGate struct {
+	Pending map[string]map[string]interface{}
+}
+
+func NewApprovalGate() *ApprovalGate {
+	return &ApprovalGate{
+		Pending: make(map[string]map[string]interface{}),
+	}
+}
+
+func (g *ApprovalGate) RequestApproval(skillName, operation string, params map[string]interface{}) string {
+	/** 请求审批，返回 approval_id */
+	approvalId := fmt.Sprintf("apr_%s_%s_%d", skillName, operation, time.Now().Unix())
+	g.Pending[approvalId] = map[string]interface{}{
+		"skill":      skillName,
+		"operation":   operation,
+		"params":      params,
+		"status":     "pending",
+		"created_at": time.Now().Unix(),
+	}
+	// 暂停执行，通知用户
+	fmt.Printf("⚠️ 需要审批: %s 想执行 %s\n", skillName, operation)
+	fmt.Printf("   参数: %v\n", params)
+	fmt.Printf("   请回复 /approve %s 或 /reject %s\n", approvalId, approvalId)
+	return approvalId
+}
+
+func (g *ApprovalGate) HandleResponse(approvalId string, approved bool) map[string]interface{} {
+	/** 处理用户的审批响应 */
+	request, ok := g.Pending[approvalId]
+	if !ok {
+		return map[string]interface{}{"error": "审批 ID 不存在"}
+	}
+
+	if approved {
+		request["status"] = "approved"
+		return map[string]interface{}{"status": "approved", "proceed": true}
+	}
+	request["status"] = "rejected"
+	return map[string]interface{}{"status": "rejected", "proceed": false}
+}
+
+// 使用示例
+// guardResult := permissionGuard.Check("file-manager", "filesystem.write", map[string]interface{}{"path": "/data/report.csv"})
+// if guardResult["status"] == "need_approval" {
+//   approvalId := approvalGate.RequestApproval("file-manager", "filesystem.write", map[string]interface{}{"path": "/data/report.csv"})
+//   // Agent 等待用户响应...
+// }
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+import java.time.Instant;
+
+// 审批机制实现
+public class ApprovalGate {
+    /** WaLiCode ApprovalGate 模式——高危操作需用户确认 */
+
+    private Map&lt;String, Map&lt;String, Object&gt;&gt; pending = new HashMap&lt;&gt;();
+
+    public String requestApproval(String skillName, String operation, Map&lt;String, Object&gt; params) {
+        /** 请求审批，返回 approval_id */
+        String approvalId = String.format("apr_%s_%s_%d", skillName, operation, Instant.now().getEpochSecond());
+
+        Map&lt;String, Object&gt; request = new HashMap&lt;&gt;();
+        request.put("skill", skillName);
+        request.put("operation", operation);
+        request.put("params", params);
+        request.put("status", "pending");
+        request.put("created_at", Instant.now().getEpochSecond());
+        pending.put(approvalId, request);
+
+        // 暂停执行，通知用户
+        System.out.printf("⚠️ 需要审批: %s 想执行 %s%n", skillName, operation);
+        System.out.printf("   参数: %s%n", params);
+        System.out.printf("   请回复 /approve %s 或 /reject %s%n", approvalId, approvalId);
+        return approvalId;
+    }
+
+    public Map&lt;String, Object&gt; handleResponse(String approvalId, boolean approved) {
+        /** 处理用户的审批响应 */
+        Map&lt;String, Object&gt; request = pending.get(approvalId);
+        if (request == null) {
+            return Map.of("error", "审批 ID 不存在");
+        }
+
+        if (approved) {
+            request.put("status", "approved");
+            return Map.of("status", "approved", "proceed", true);
+        } else {
+            request.put("status", "rejected");
+            return Map.of("status", "rejected", "proceed", false);
+        }
+    }
+}
+
+// 使用示例
+// Map&lt;String, Object&gt; guardResult = permissionGuard.check("file-manager", "filesystem.write", Map.of("path", "/data/report.csv"));
+// if (guardResult.get("status").equals("need_approval")) {
+//     String approvalId = approvalGate.requestApproval("file-manager", "filesystem.write", Map.of("path", "/data/report.csv"));
+//     // Agent 等待用户响应...
+// }
+</pre></div>
+</div>
+
+<h3 class="sub-heading">16.11.4 Layer 4：审计日志</h3>
+
+<p>所有 Skill 调用必须<strong>可追溯</strong>——谁在什么时候调用了什么、参数是什么、结果是什么：</p>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># 审计日志实现
+import sqlite3
+from datetime import datetime
+
+class SkillAuditLog:
+    """WaLiCode AuditTrail 模式——所有调用可追溯"""
+
+    def __init__(self, db_path: str = "skill_audit.db"):
+        self.conn = sqlite3.connect(db_path)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                skill_name TEXT NOT NULL,
+                operation TEXT NOT NULL,
+                params TEXT NOT NULL,       -- JSON 格式
+                result TEXT NOT NULL,        -- JSON 格式
+                approved TEXT DEFAULT NULL,  -- approval_id 或 NULL
+                risk_level TEXT NOT NULL     -- low/medium/high/critical
+            )
+        """)
+
+    def log(self, session_id: str, skill_name: str, operation: str,
+            params: dict, result: dict, approved: str = None,
+            risk_level: str = "low"):
+        """记录一次 Skill 调用"""
+        self.conn.execute(
+            "INSERT INTO audit_log VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (datetime.now().isoformat(), session_id, skill_name, operation,
+             json.dumps(params), json.dumps(result), approved, risk_level)
+        )
+        self.conn.commit()
+
+    def query(self, skill_name: str = None, risk_level: str = None,
+              since: str = None) -> list[dict]:
+        """查询审计日志（合规审查用）"""
+        conditions = []
+        if skill_name:
+            conditions.append(f"skill_name = '{skill_name}'")
+        if risk_level:
+            conditions.append(f"risk_level = '{risk_level}'")
+        if since:
+            conditions.append(f"timestamp &gt;= '{since}'")
+
+        where = " AND ".join(conditions) if conditions else "1=1"
+        rows = self.conn.execute(
+            f"SELECT * FROM audit_log WHERE {where} ORDER BY timestamp DESC LIMIT 100"
+        ).fetchall()
+        return [dict(zip(["id","ts","sid","skill","op","params","result","approved","risk"], r)) for r in rows]
+
+# 查询所有高风险调用（合规审查场景）
+high_risk_calls = audit_log.query(risk_level="critical")
+# → 返回所有 critical 级别的调用记录，供安全团队审查</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// 审计日志实现
+import Database from 'better-sqlite3';
+
+class SkillAuditLog {
+  /** WaLiCode AuditTrail 模式——所有调用可追溯 */
+
+  private db: Database.Database;
+
+  constructor(dbPath: string = 'skill_audit.db') {
+    this.db = new Database(dbPath);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS audit_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        skill_name TEXT NOT NULL,
+        operation TEXT NOT NULL,
+        params TEXT NOT NULL,
+        result TEXT NOT NULL,
+        approved TEXT DEFAULT NULL,
+        risk_level TEXT NOT NULL
+      )
+    `);
+  }
+
+  log(sessionId: string, skillName: string, operation: string,
+      params: Record&lt;string, unknown&gt;, result: Record&lt;string, unknown&gt;,
+      approved: string | null = null, riskLevel: string = 'low'): void {
+    /** 记录一次 Skill 调用 */
+    this.db.prepare(
+      'INSERT INTO audit_log VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(
+      new Date().toISOString(), sessionId, skillName, operation,
+      JSON.stringify(params), JSON.stringify(result), approved, riskLevel
+    );
+  }
+
+  query(opts?: { skillName?: string; riskLevel?: string; since?: string }): Record&lt;string, unknown&gt;[] {
+    /** 查询审计日志（合规审查用） */
+    const conditions: string[] = [];
+    const values: string[] = [];
+
+    if (opts?.skillName) {
+      conditions.push('skill_name = ?');
+      values.push(opts.skillName);
+    }
+    if (opts?.riskLevel) {
+      conditions.push('risk_level = ?');
+      values.push(opts.riskLevel);
+    }
+    if (opts?.since) {
+      conditions.push('timestamp &gt;= ?');
+      values.push(opts.since);
+    }
+
+    const where = conditions.length &gt; 0 ? conditions.join(' AND ') : '1=1';
+    const rows = this.db.prepare(
+      `SELECT * FROM audit_log WHERE ${where} ORDER BY timestamp DESC LIMIT 100`
+    ).all(...values);
+
+    return rows as Record&lt;string, unknown&gt;[];
+  }
+}
+
+// 查询所有高风险调用（合规审查场景）
+const highRiskCalls = auditLog.query({ riskLevel: 'critical' });
+// → 返回所有 critical 级别的调用记录，供安全团队审查
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+// 审计日志实现
+type SkillAuditLog struct {
+	Db *sql.DB
+}
+
+func NewSkillAuditLog(dbPath string) *SkillAuditLog {
+	db, _ := sql.Open("sqlite3", dbPath)
+	db.Exec(`
+		CREATE TABLE IF NOT EXISTS audit_log (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			timestamp TEXT NOT NULL,
+			session_id TEXT NOT NULL,
+			skill_name TEXT NOT NULL,
+			operation TEXT NOT NULL,
+			params TEXT NOT NULL,
+			result TEXT NOT NULL,
+			approved TEXT DEFAULT NULL,
+			risk_level TEXT NOT NULL
+		)
+	`)
+	return &SkillAuditLog{Db: db}
+}
+
+func (l *SkillAuditLog) Log(sessionId, skillName, operation string,
+	params, result map[string]interface{}, approved, riskLevel string) {
+	/** 记录一次 Skill 调用 */
+	paramsJSON, _ := json.Marshal(params)
+	resultJSON, _ := json.Marshal(result)
+	l.Db.Exec(
+		"INSERT INTO audit_log VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
+		time.Now().Format(time.RFC3339), sessionId, skillName, operation,
+		string(paramsJSON), string(resultJSON), approved, riskLevel,
+	)
+}
+
+func (l *SkillAuditLog) Query(skillName, riskLevel, since string) []map[string]interface{} {
+	/** 查询审计日志（合规审查用） */
+	conditions := []string{}
+	args := []interface{}{}
+	if skillName != "" {
+		conditions = append(conditions, "skill_name = ?")
+		args = append(args, skillName)
+	}
+	if riskLevel != "" {
+		conditions = append(conditions, "risk_level = ?")
+		args = append(args, riskLevel)
+	}
+	if since != "" {
+		conditions = append(conditions, "timestamp &gt;= ?")
+		args = append(args, since)
+	}
+
+	where := "1=1"
+	if len(conditions) &gt; 0 {
+		where = fmt.Sprintf("%s", joinStrings(conditions, " AND "))
+	}
+
+	rows, _ := l.Db.Query(
+		fmt.Sprintf("SELECT * FROM audit_log WHERE %s ORDER BY timestamp DESC LIMIT 100", where),
+		args...,
+	)
+	defer rows.Close()
+
+	var results []map[string]interface{}
+	for rows.Next() {
+		var id int
+		var ts, sid, skill, op, paramsStr, resultStr, approvedStr, risk sql.NullString
+		rows.Scan(&id, &ts, &sid, &skill, &op, &paramsStr, &resultStr, &approvedStr, &risk)
+		results = append(results, map[string]interface{}{
+			"id": id, "ts": ts.String, "sid": sid.String,
+			"skill": skill.String, "op": op.String,
+			"params": paramsStr.String, "result": resultStr.String,
+			"approved": approvedStr.String, "risk": risk.String,
+		})
+	}
+	return results
+}
+
+// 查询所有高风险调用（合规审查场景）
+// highRiskCalls := auditLog.Query("", "critical", "")
+// → 返回所有 critical 级别的调用记录，供安全团队审查
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.sql.*;
+import java.time.Instant;
+import java.util.*;
+import com.google.gson.Gson;
+
+// 审计日志实现
+public class SkillAuditLog {
+    /** WaLiCode AuditTrail 模式——所有调用可追溯 */
+
+    private Connection conn;
+    private Gson gson = new Gson();
+
+    public SkillAuditLog(String dbPath) throws SQLException {
+        conn = DriverManager.getConnection("jdbc:sqlite:" + dbPath);
+        conn.createStatement().execute(
+            "CREATE TABLE IF NOT EXISTS audit_log (" +
+            "  id INTEGER PRIMARY KEY AUTOINCREMENT," +
+            "  timestamp TEXT NOT NULL," +
+            "  session_id TEXT NOT NULL," +
+            "  skill_name TEXT NOT NULL," +
+            "  operation TEXT NOT NULL," +
+            "  params TEXT NOT NULL," +
+            "  result TEXT NOT NULL," +
+            "  approved TEXT DEFAULT NULL," +
+            "  risk_level TEXT NOT NULL" +
+            ")"
+        );
+    }
+
+    public void log(String sessionId, String skillName, String operation,
+                    Map&lt;String, Object&gt; params, Map&lt;String, Object&gt; result,
+                    String approved, String riskLevel) throws SQLException {
+        /** 记录一次 Skill 调用 */
+        PreparedStatement ps = conn.prepareStatement(
+            "INSERT INTO audit_log VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?)"
+        );
+        ps.setString(1, Instant.now().toString());
+        ps.setString(2, sessionId);
+        ps.setString(3, skillName);
+        ps.setString(4, operation);
+        ps.setString(5, gson.toJson(params));
+        ps.setString(6, gson.toJson(result));
+        ps.setString(7, approved);
+        ps.setString(8, riskLevel);
+        ps.executeUpdate();
+    }
+
+    public List&lt;Map&lt;String, Object&gt;&gt; query(String skillName, String riskLevel, String since) throws SQLException {
+        /** 查询审计日志（合规审查用） */
+        List&lt;String&gt; conditions = new ArrayList&lt;&gt;();
+        List&lt;String&gt; values = new ArrayList&lt;&gt;();
+
+        if (skillName != null) {
+            conditions.add("skill_name = ?");
+            values.add(skillName);
+        }
+        if (riskLevel != null) {
+            conditions.add("risk_level = ?");
+            values.add(riskLevel);
+        }
+        if (since != null) {
+            conditions.add("timestamp &gt;= ?");
+            values.add(since);
+        }
+
+        String where = conditions.isEmpty() ? "1=1" : String.join(" AND ", conditions);
+        PreparedStatement ps = conn.prepareStatement(
+            "SELECT * FROM audit_log WHERE " + where + " ORDER BY timestamp DESC LIMIT 100"
+        );
+        for (int i = 0; i &lt; values.size(); i++) {
+            ps.setString(i + 1, values.get(i));
+        }
+
+        ResultSet rs = ps.executeQuery();
+        List&lt;Map&lt;String, Object&gt;&gt; results = new ArrayList&lt;&gt;();
+        while (rs.next()) {
+            Map&lt;String, Object&gt; row = new LinkedHashMap&lt;&gt;();
+            row.put("id", rs.getInt("id"));
+            row.put("ts", rs.getString("timestamp"));
+            row.put("sid", rs.getString("session_id"));
+            row.put("skill", rs.getString("skill_name"));
+            row.put("op", rs.getString("operation"));
+            row.put("params", rs.getString("params"));
+            row.put("result", rs.getString("result"));
+            row.put("approved", rs.getString("approved"));
+            row.put("risk", rs.getString("risk_level"));
+            results.add(row);
+        }
+        return results;
+    }
+}
+
+// 查询所有高风险调用（合规审查场景）
+// List&lt;Map&lt;String, Object&gt;&gt; highRiskCalls = auditLog.query(null, "critical", null);
+// → 返回所有 critical 级别的调用记录，供安全团队审查
+</pre></div>
+</div>
+
+<h3 class="sub-heading">16.11.5 Layer 5：沙箱隔离</h3>
+
+<p>最危险的操作（如支付、访问生产数据库）应该在<strong>沙箱</strong>中执行——限制网络和文件系统访问：</p>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># 沙箱执行器实现（基于 subprocess + 资源限制）
+import subprocess
+import tempfile
+
+class SandboxExecutor:
+    """WaLiCode SandboxExecutor 模式——危险 Skill 在沙箱中执行"""
+
+    SANDBOX_CONFIG = {
+        "payment-skill": {
+            "network": "restricted",       # 只允许访问支付 API 域名
+            "filesystem": "read_only",     # 只读文件系统
+            "max_memory": "256MB",         # 内存限制
+            "max_cpu_time": 30,            # CPU 时间限制（秒）
+            "allowed_domains": ["api.payment.com"],
+        },
+        "database-query": {
+            "network": "restricted",
+            "filesystem": "none",          # 无文件系统访问
+            "max_memory": "512MB",
+            "max_cpu_time": 60,
+            "allowed_domains": ["db.internal.com"],
+        }
+    }
+
+    def execute_in_sandbox(self, skill_name: str, tool_name: str,
+                           params: dict) -> dict:
+        """在沙箱中执行 Skill 工具"""
+        config = self.SANDBOX_CONFIG.get(skill_name)
+        if not config:
+            # 无沙箱配置 → 正常执行
+            return self._execute_normal(skill_name, tool_name, params)
+
+        # 将调用序列化为临时脚本
+        script = self._serialize_call(skill_name, tool_name, params)
+        script_path = tempfile.mktemp(suffix=".py")
+        with open(script_path, "w") as f:
+            f.write(script)
+
+        # 在受限环境中执行
+        result = subprocess.run(
+            ["python3", script_path],
+            capture_output=True,
+            timeout=config["max_cpu_time"],
+            env={
+                "SKILL_SANDBOX": "true",
+                "ALLOWED_DOMAINS": ",".join(config["allowed_domains"]),
+                "MAX_MEMORY": config["max_memory"],
+            }
+        )
+
+        return {
+            "stdout": result.stdout.decode(),
+            "stderr": result.stderr.decode(),
+            "exit_code": result.returncode,
+            "sandbox": True
+        }</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// 沙箱执行器实现（基于 child_process + 资源限制）
+import { execFile } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
+
+class SandboxExecutor {
+  /** WaLiCode SandboxExecutor 模式——危险 Skill 在沙箱中执行 */
+
+  private readonly SANDBOX_CONFIG: Record&lt;string, {
+    network: string; filesystem: string; maxMemory: string;
+    maxCpuTime: number; allowedDomains: string[];
+  }&gt; = {
+    'payment-skill': {
+      network: 'restricted',
+      filesystem: 'read_only',
+      maxMemory: '256MB',
+      maxCpuTime: 30,
+      allowedDomains: ['api.payment.com'],
+    },
+    'database-query': {
+      network: 'restricted',
+      filesystem: 'none',
+      maxMemory: '512MB',
+      maxCpuTime: 60,
+      allowedDomains: ['db.internal.com'],
+    },
+  };
+
+  executeInSandbox(skillName: string, toolName: string, params: Record&lt;string, unknown&gt;): Promise&lt;Record&lt;string, unknown&gt;&gt; {
+    /** 在沙箱中执行 Skill 工具 */
+    const config = this.SANDBOX_CONFIG[skillName];
+    if (!config) {
+      // 无沙箱配置 → 正常执行
+      return this.executeNormal(skillName, toolName, params);
+    }
+
+    return new Promise((resolve) =&gt; {
+      // 将调用序列化为临时脚本
+      const script = this.serializeCall(skillName, toolName, params);
+      const scriptPath = path.join(os.tmpdir(), `skill_${Date.now()}.js`);
+      fs.writeFileSync(scriptPath, script);
+
+      // 在受限环境中执行
+      execFile('node', [scriptPath], {
+        timeout: config.maxCpuTime * 1000,
+        env: {
+          ...process.env,
+          SKILL_SANDBOX: 'true',
+          ALLOWED_DOMAINS: config.allowedDomains.join(','),
+          MAX_MEMORY: config.maxMemory,
+        },
+      }, (err, stdout, stderr) =&gt; {
+        resolve({
+          stdout: stdout || '',
+          stderr: stderr || (err?.message || ''),
+          exitCode: err ? 1 : 0,
+          sandbox: true,
+        });
+      });
+    });
+  }
+
+  private serializeCall(skillName: string, toolName: string, params: Record&lt;string, unknown&gt;): string {
+    return `// Auto-generated sandbox script\n` +
+      `const skill = require('./skills/${skillName}');\n` +
+      `skill.${toolName}(${JSON.stringify(params)});`;
+  }
+
+  private async executeNormal(skillName: string, toolName: string, params: Record&lt;string, unknown&gt;): Promise&lt;Record&lt;string, unknown&gt;&gt; {
+    return { error: 'No sandbox config found, executing normally' };
+  }
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+)
+
+// 沙箱执行器实现（基于 subprocess + 资源限制）
+type SandboxExecutor struct {
+	SandboxConfig map[string]map[string]interface{}
+}
+
+func NewSandboxExecutor() *SandboxExecutor {
+	return &SandboxExecutor{
+		SandboxConfig: map[string]map[string]interface{}{
+			"payment-skill": {
+				"network":         "restricted",
+				"filesystem":      "read_only",
+				"max_memory":       "256MB",
+				"max_cpu_time":    30,
+				"allowed_domains": []string{"api.payment.com"},
+			},
+			"database-query": {
+				"network":         "restricted",
+				"filesystem":      "none",
+				"max_memory":       "512MB",
+				"max_cpu_time":    60,
+				"allowed_domains": []string{"db.internal.com"},
+			},
+		},
+	}
+}
+
+func (s *SandboxExecutor) ExecuteInSandbox(skillName, toolName string, params map[string]interface{}) map[string]interface{} {
+	/** 在沙箱中执行 Skill 工具 */
+	config, ok := s.SandboxConfig[skillName]
+	if !ok {
+		// 无沙箱配置 → 正常执行
+		return s.executeNormal(skillName, toolName, params)
+	}
+
+	// 将调用序列化为临时脚本
+	script := s.serializeCall(skillName, toolName, params)
+	tmpDir, _ := os.MkdirTemp("", "skill_*")
+	scriptPath := filepath.Join(tmpDir, "run.py")
+	os.WriteFile(scriptPath, []byte(script), 0644)
+
+	// 在受限环境中执行
+	maxCpuTime := int(config["max_cpu_time"].(int))
+	domains := config["allowed_domains"].([]string)
+	domainStrs := make([]string, len(domains))
+	for i, d := range domains {
+		domainStrs[i] = fmt.Sprintf("%v", d)
+	}
+
+	cmd := exec.Command("python3", scriptPath)
+	cmd.Env = append(os.Environ(),
+		"SKILL_SANDBOX=true",
+		fmt.Sprintf("ALLOWED_DOMAINS=%s", joinStrings(domainStrs, ",")),
+		fmt.Sprintf("MAX_MEMORY=%v", config["max_memory"]),
+	)
+
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+
+	exitCode := 0
+	if err != nil {
+		exitCode = 1
+	}
+
+	return map[string]interface{}{
+		"stdout":   stdout.String(),
+		"stderr":   stderr.String(),
+		"exit_code": exitCode,
+		"sandbox":  true,
+	}
+}
+
+func (s *SandboxExecutor) serializeCall(skillName, toolName string, params map[string]interface{}) string {
+	return fmt.Sprintf("# Auto-generated sandbox script\nimport %s\n", skillName)
+}
+
+func (s *SandboxExecutor) executeNormal(skillName, toolName string, params map[string]interface{}) map[string]interface{} {
+	return map[string]interface{}{"error": "No sandbox config found"}
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+// 沙箱执行器实现（基于 ProcessBuilder + 资源限制）
+public class SandboxExecutor {
+    /** WaLiCode SandboxExecutor 模式——危险 Skill 在沙箱中执行 */
+
+    private static final Map&lt;String, Map&lt;String, Object&gt;&gt; SANDBOX_CONFIG = new HashMap&lt;&gt;();
+
+    static {
+        Map&lt;String, Object&gt; paymentConfig = new HashMap&lt;&gt;();
+        paymentConfig.put("network", "restricted");
+        paymentConfig.put("filesystem", "read_only");
+        paymentConfig.put("max_memory", "256MB");
+        paymentConfig.put("max_cpu_time", 30);
+        paymentConfig.put("allowed_domains", List.of("api.payment.com"));
+        SANDBOX_CONFIG.put("payment-skill", paymentConfig);
+
+        Map&lt;String, Object&gt; dbConfig = new HashMap&lt;&gt;();
+        dbConfig.put("network", "restricted");
+        dbConfig.put("filesystem", "none");
+        dbConfig.put("max_memory", "512MB");
+        dbConfig.put("max_cpu_time", 60);
+        dbConfig.put("allowed_domains", List.of("db.internal.com"));
+        SANDBOX_CONFIG.put("database-query", dbConfig);
+    }
+
+    public Map&lt;String, Object&gt; executeInSandbox(String skillName, String toolName, Map&lt;String, Object&gt; params) throws Exception {
+        /** 在沙箱中执行 Skill 工具 */
+        Map&lt;String, Object&gt; config = SANDBOX_CONFIG.get(skillName);
+        if (config == null) {
+            // 无沙箱配置 → 正常执行
+            return executeNormal(skillName, toolName, params);
+        }
+
+        // 将调用序列化为临时脚本
+        String script = serializeCall(skillName, toolName, params);
+        Path scriptPath = Files.createTempFile("skill_", ".py");
+        Files.writeString(scriptPath, script);
+
+        // 在受限环境中执行
+        int maxCpuTime = (int) config.get("max_cpu_time");
+        List&lt;String&gt; allowedDomains = (List&lt;String&gt;) config.get("allowed_domains");
+
+        ProcessBuilder pb = new ProcessBuilder("python3", scriptPath.toString());
+        pb.environment().put("SKILL_SANDBOX", "true");
+        pb.environment().put("ALLOWED_DOMAINS", String.join(",", allowedDomains));
+        pb.environment().put("MAX_MEMORY", (String) config.get("max_memory"));
+
+        pb.redirectErrorStream(false);
+        Process proc = pb.start();
+
+        // 设置超时
+        if (!proc.waitFor(maxCpuTime, TimeUnit.SECONDS)) {
+            proc.destroyForcibly();
+        }
+
+        String stdout = new String(proc.getInputStream().readAllBytes());
+        String stderr = new String(proc.getErrorStream().readAllBytes());
+        int exitCode = proc.exitValue();
+
+        Map&lt;String, Object&gt; result = new HashMap&lt;&gt;();
+        result.put("stdout", stdout);
+        result.put("stderr", stderr);
+        result.put("exit_code", exitCode);
+        result.put("sandbox", true);
+        return result;
+    }
+
+    private String serializeCall(String skillName, String toolName, Map&lt;String, Object&gt; params) {
+        return "# Auto-generated sandbox script\nimport " + skillName + "\n";
+    }
+
+    private Map&lt;String, Object&gt; executeNormal(String skillName, String toolName, Map&lt;String, Object&gt; params) {
+        return Map.of("error", "No sandbox config found");
+    }
+}
+</pre></div>
+</div>
+
+<div class="tip-banner">
+<div class="banner-title">💡 安全分层原则</div>
+<p>不是所有 Skill 都需要五层防护。基础 Skill（如 get_weather）只需 Layer 1（声明）+ Layer 2（运行时拦截）。复合 Skill 加上 Layer 3（审批）+ Layer 4（审计）。领域 Skill 才需要完整的五层——包括沙箱隔离。安全不是越厚越好，而是<strong>按风险等级分层</strong>。</p>
+</div>
+
+<!-- ===== 12.12 实战：构建企业级 Skill 包 ===== -->
+<h2 class="section-heading">16.12 实战：构建企业级 Skill 包</h2>
+
+<p>前面讲了 Skill 的分层体系和安全架构，现在把它们<strong>串起来</strong>——从零构建一个完整的企业级 Skill 包，包括 YAML 定义、Python 实现、测试和发布流程：</p>
+
+<div class="flowchart-container" data-flowchart='{"nodes":[{"id":"define","label":"Step 1：YAML 定义\n元数据 + 工具 + 知识 + 权限","type":"start"},{"id":"implement","label":"Step 2：Python 实现\n工具函数 + permissionGuard","type":"process"},{"id":"test","label":"Step 3：测试\n单元测试 + Prompt 测试 + 安全测试","type":"process"},{"id":"publish","label":"Step 4：发布\n版本号 + Changelog + 注册","type":"end"}],"edges":[{"from":"define","to":"implement"},{"from":"implement","to":"test"},{"from":"test","to":"publish"}]}'></div>
+
+<h3 class="sub-heading">16.12.1 Step 1：YAML 定义</h3>
+
+<p>以 <code>report-generator</code>（报表生成器）为例——这是一个复合 Skill，需要读取数据、分析数据、生成报表三个工具：</p>
+
+<div class="code-block"><pre># skills/compound/report-generator/skill.yml
+name: report-generator
+version: 1.0.0
+description: 企业报表生成器，从数据源读取数据并生成格式化报表
+layer: compound
+triggers: ["报表", "报告", "生成报告", "generate report", "周报", "月报"]
+
+permissions:
+  filesystem:
+    read: true
+    write: true         # 需要写入报表文件
+  network:
+    http_get: true      # 需要从 API 获取数据
+  email:
+    send: false         # 不直接发邮件（由上层 Skill 处理）
+
+danger_level: medium
+requires_approval:
+  - filesystem.write    # 写文件需审批
+
+tools:
+  - name: fetch_data
+    description: 从指定数据源获取原始数据
+    parameters:
+      source: { type: string, required: true, description: "数据源（api/file/db）" }
+      query: { type: string, default: null, description: "查询条件" }
+      format: { type: string, default: "json", description: "返回格式" }
+
+  - name: analyze_data
+    description: 分析数据，计算统计指标
+    parameters:
+      data: { type: array, required: true, description: "原始数据" }
+      metrics: { type: array, default: ["sum", "avg", "max", "min"], description: "统计指标" }
+      group_by: { type: string, default: null, description: "分组字段" }
+
+  - name: render_report
+    description: 将分析结果渲染为格式化报表
+    parameters:
+      analysis: { type: object, required: true, description: "分析结果" }
+      template: { type: string, default: "default", description: "报表模板" }
+      output_format: { type: string, default: "markdown", description: "输出格式" }
+
+knowledge: |
+  ## 调用策略
+  1. 先 fetch_data 从数据源获取数据
+  2. 再 analyze_data 计算统计指标
+  3. 最后 render_report 生成报表
+  4. 如果数据量 > 10万条，建议分批处理
+  5. 如果源是 API，注意分页和超时处理
+
+  ## WaLiCode 对应
+  - WorkflowChain: fetch → analyze → render
+  - ErrorRecovery: fetch 失败时尝试备用数据源
+  - PermissionGuard: 写文件前需审批
+
+  ## 异常处理
+  - fetch_data 失败 → 提示用户检查数据源配置
+  - analyze_data 数据为空 → 返回"数据不足，无法生成报表"
+  - render_report 模板缺失 → 使用默认模板</pre></div>
+
+<h3 class="sub-heading">16.12.2 Step 2：Python 实现</h3>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># skills/compound/report-generator/main.py
+import json
+import statistics
+from pathlib import Path
+from datetime import datetime
+
+class ReportGeneratorSkill:
+    """企业级报表生成 Skill——带 permissionGuard"""
+
+    def __init__(self, permission_guard: PermissionGuard = None):
+        self.guard = permission_guard
+
+    def fetch_data(self, source: str, query: str = None, format: str = "json") -> dict:
+        """从数据源获取原始数据"""
+        if source.startswith("http"):
+            # API 数据源（带超时和分页）
+            import requests
+            params = {"query": query} if query else {}
+            response = requests.get(source, params=params, timeout=30)
+            return {"data": response.json(), "source": source}
+        elif source.endswith(".csv") or source.endswith(".json"):
+            # 文件数据源（带安全检查）
+            if self.guard:
+                check = self.guard.check("report-generator", "filesystem.read", {"path": source})
+                if check["status"] == "denied":
+                    return {"error": check["reason"]}
+            with open(source, "r", encoding="utf-8") as f:
+                if source.endswith(".json"):
+                    data = json.load(f)
+                else:
+                    import csv
+                    reader = csv.DictReader(f)
+                    data = list(reader)
+            return {"data": data, "source": source}
+        else:
+            return {"error": f"不支持的数据源类型: {source}"}
+
+    def analyze_data(self, data: list, metrics: list = None, group_by: str = None) -> dict:
+        """分析数据，计算统计指标"""
+        if not data:
+            return {"error": "数据为空，无法分析"}
+
+        metrics = metrics or ["sum", "avg", "max", "min"]
+        numeric_fields = self._find_numeric_fields(data)
+        results = {}
+
+        for field in numeric_fields:
+            values = [row.get(field, 0) for row in data if row.get(field) is not None]
+            field_stats = {}
+            for m in metrics:
+                if m == "sum":
+                    field_stats["sum"] = sum(values)
+                elif m == "avg":
+                    field_stats["avg"] = statistics.mean(values) if values else 0
+                elif m == "max":
+                    field_stats["max"] = max(values) if values else 0
+                elif m == "min":
+                    field_stats["min"] = min(values) if values else 0
+            results[field] = field_stats
+
+        # 分组统计（如果指定 group_by）
+        if group_by:
+            groups = {}
+            for row in data:
+                key = row.get(group_by, "unknown")
+                groups.setdefault(key, []).append(row)
+            results["groups"] = {k: len(v) for k, v in groups.items()}
+
+        return {"analysis": results, "data_count": len(data), "fields": numeric_fields}
+
+    def render_report(self, analysis: dict, template: str = "default",
+                      output_format: str = "markdown") -> dict:
+        """渲染报表"""
+        stats = analysis.get("analysis", {})
+        count = analysis.get("data_count", 0)
+
+        # 生成 Markdown 报表
+        report = f"# 数据报表\n\n"
+        report += f"> 生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n"
+        report += f"> 数据量: {count} 条\n\n"
+
+        report += "## 统计指标\n\n"
+        report += "| 字段 | 求和 | 平均值 | 最大值 | 最小值 |\n"
+        report += "|------|------|--------|--------|--------|\n"
+        for field, field_stats in stats.items():
+            if field == "groups":
+                continue
+            report += f"| {field} | {field_stats.get('sum', '-')} | "
+            report += f"{field_stats.get('avg', '-')} | {field_stats.get('max', '-')} | "
+            report += f"{field_stats.get('min', '-')} |\n"
+
+        if "groups" in stats:
+            report += "\n## 分组统计\n\n"
+            for group, group_count in stats["groups"].items():
+                report += f"- **{group}**: {group_count} 条\n"
+
+        # 写入文件（需审批）
+        output_path = f"reports/report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+        if self.guard:
+            check = self.guard.check("report-generator", "filesystem.write", {"path": output_path})
+            if check["status"] == "need_approval":
+                return {
+                    "report": report,
+                    "approval_needed": True,
+                    "message": f"需要审批才能写入文件: {output_path}"
+                }
+            elif check["status"] == "denied":
+
+                return {"error": check["reason"]}
+
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(report)
+
+        return {"report": report, "output_path": output_path, "written": True}
+
+    def _find_numeric_fields(self, data: list) -> list[str]:
+        """自动检测数值型字段"""
+        numeric = []
+        if data:
+            for key, val in data[0].items():
+                if isinstance(val, (int, float)):
+                    numeric.append(key)
+        return numeric</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// skills/compound/report-generator/main.ts
+import * as fs from 'fs';
+import * as path from 'path';
+
+class ReportGeneratorSkill {
+  /** 企业级报表生成 Skill——带 permissionGuard */
+
+  constructor(private guard?: PermissionGuard) {}
+
+  fetchData(source: string, query?: string, format: string = 'json'): Record<string, unknown> {
+    /** 从数据源获取原始数据 */
+    if (source.startsWith('http')) {
+      // API 数据源（带超时和分页）
+      // 使用 fetch API
+      const params = query ? `?query=${query}` : '';
+      // In production: const response = await fetch(source + params);
+      return { data: [], source };
+    } else if (source.endsWith('.csv') || source.endsWith('.json')) {
+      // 文件数据源（带安全检查）
+      if (this.guard) {
+        const check = this.guard.check('report-generator', 'filesystem.read', { path: source });
+        if (check.status === 'denied') {
+          return { error: check.reason };
+        }
+      }
+      const content = fs.readFileSync(source, 'utf-8');
+      if (source.endsWith('.json')) {
+        return { data: JSON.parse(content), source };
+      } else {
+        // Parse CSV
+        const lines = content.split('\n');
+        const headers = lines[0].split(',');
+        const data = lines.slice(1).map(line => {
+          const values = line.split(',');
+          const row: Record<string, string> = {};
+          headers.forEach((h, i) => { row[h.trim()] = values[i]?.trim() || ''; });
+          return row;
+        });
+        return { data, source };
+      }
+    }
+    return { error: `不支持的数据源类型: ${source}` };
+  }
+
+  analyzeData(data: Record<string, unknown>[], metrics?: string[], groupBy?: string): Record<string, unknown> {
+    /** 分析数据，计算统计指标 */
+    if (!data || data.length === 0) return { error: '数据为空，无法分析' };
+
+    metrics = metrics || ['sum', 'avg', 'max', 'min'];
+    const numericFields = this.findNumericFields(data);
+    const results: Record<string, unknown> = {};
+
+    for (const field of numericFields) {
+      const values = data.map(row => Number(row[field] || 0)).filter(v => !isNaN(v));
+      const fieldStats: Record<string, number> = {};
+      for (const m of metrics) {
+        if (m === 'sum') fieldStats.sum = values.reduce((a, b) => a + b, 0);
+        else if (m === 'avg') fieldStats.avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
+        else if (m === 'max') fieldStats.max = values.length ? Math.max(...values) : 0;
+        else if (m === 'min') fieldStats.min = values.length ? Math.min(...values) : 0;
+      }
+      results[field] = fieldStats;
+    }
+
+    if (groupBy) {
+      const groups: Record<string, number> = {};
+      for (const row of data) {
+        const key = String(row[groupBy] || 'unknown');
+        groups[key] = (groups[key] || 0) + 1;
+      }
+      results.groups = groups;
+    }
+
+    return { analysis: results, data_count: data.length, fields: numericFields };
+  }
+
+  renderReport(analysis: Record<string, unknown>, template: string = 'default',
+               outputFormat: string = 'markdown'): Record<string, unknown> {
+    /** 渲染报表 */
+    const stats = analysis.analysis as Record<string, any>;
+    const count = analysis.data_count as number;
+
+    let report = '# 数据报表\n\n';
+    report += `> 生成时间: ${new Date().toLocaleString()}\n`;
+    report += `> 数据量: ${count} 条\n\n`;
+
+    report += '## 统计指标\n\n';
+    report += '| 字段 | 求和 | 平均值 | 最大值 | 最小值 |\n';
+    report += '|------|------|--------|--------|--------|\n';
+    for (const [field, fieldStats] of Object.entries(stats)) {
+      if (field === 'groups') continue;
+      const fs2 = fieldStats as Record<string, number>;
+      report += `| ${field} | ${fs2.sum ?? '-'} | ${fs2.avg ?? '-'} | ${fs2.max ?? '-'} | ${fs2.min ?? '-'} |\n`;
+    }
+
+    if (stats.groups) {
+      report += '\n## 分组统计\n\n';
+      for (const [group, groupCount] of Object.entries(stats.groups as Record<string, number>)) {
+        report += `- **${group}**: ${groupCount} 条\n`;
+      }
+    }
+
+    const outputPath = `reports/report_${Date.now()}.md`;
+    if (this.guard) {
+      const check = this.guard.check('report-generator', 'filesystem.write', { path: outputPath });
+      if (check.status === 'need_approval') {
+        return { report, approval_needed: true, message: `需要审批才能写入文件: ${outputPath}` };
+      } else if (check.status === 'denied') {
+        return { error: check.reason };
+      }
+    }
+
+    fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    fs.writeFileSync(outputPath, report, 'utf-8');
+    return { report, output_path: outputPath, written: true };
+  }
+
+  private findNumericFields(data: Record<string, unknown>[]): string[] {
+    /** 自动检测数值型字段 */
+    const numeric: string[] = [];
+    if (data.length > 0) {
+      for (const [key, val] of Object.entries(data[0])) {
+        if (typeof val === 'number') numeric.push(key);
+      }
+    }
+    return numeric;
+  }
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// skills/compound/report-generator/main.go
+type ReportGeneratorSkill struct {
+	Guard *PermissionGuard
+}
+
+func NewReportGeneratorSkill(guard *PermissionGuard) *ReportGeneratorSkill {
+	return &ReportGeneratorSkill{Guard: guard}
+}
+
+func (s *ReportGeneratorSkill) FetchData(source, query, format string) map[string]interface{} {
+	/** 从数据源获取原始数据 */
+	if strings.HasPrefix(source, "http") {
+		// API 数据源（带超时和分页）
+		return map[string]interface{}{"data": nil, "source": source}
+	} else if strings.HasSuffix(source, ".csv") || strings.HasSuffix(source, ".json") {
+		// 文件数据源（带安全检查）
+		if s.Guard != nil {
+			check := s.Guard.Check("report-generator", "filesystem.read", map[string]interface{}{"path": source})
+			if check["status"] == "denied" {
+				return map[string]interface{}{"error": check["reason"]}
+			}
+		}
+		data, err := os.ReadFile(source)
+		if err != nil {
+			return map[string]interface{}{"error": err.Error()}
+		}
+		if strings.HasSuffix(source, ".json") {
+			var result interface{}
+			json.Unmarshal(data, &result)
+			return map[string]interface{}{"data": result, "source": source}
+		}
+		// Parse CSV
+		lines := strings.Split(string(data), "\n")
+		if len(lines) <= 1 {
+			return map[string]interface{}{"data": []map[string]string{}, "source": source}
+		}
+		headers := strings.Split(lines[0], ",")
+		var rows []map[string]string
+		for _, line := range lines[1:] {
+			if line == "" { continue }
+			values := strings.Split(line, ",")
+			row := make(map[string]string)
+			for i, h := range headers {
+				if i < len(values) {
+					row[strings.TrimSpace(h)] = strings.TrimSpace(values[i])
+				}
+			}
+			rows = append(rows, row)
+		}
+		return map[string]interface{}{"data": rows, "source": source}
+	}
+	return map[string]interface{}{"error": fmt.Sprintf("不支持的数据源类型: %s", source)}
+}
+
+func (s *ReportGeneratorSkill) AnalyzeData(data []map[string]interface{}, metrics []string, groupBy string) map[string]interface{} {
+	/** 分析数据，计算统计指标 */
+	if len(data) == 0 {
+		return map[string]interface{}{"error": "数据为空，无法分析"}
+	}
+	if metrics == nil {
+		metrics = []string{"sum", "avg", "max", "min"}
+	}
+	numericFields := s.findNumericFields(data)
+	results := make(map[string]interface{})
+	for _, field := range numericFields {
+		var values []float64
+		for _, row := range data {
+			if val, ok := row[field]; ok {
+				if num, err := toFloat64(val); err == nil {
+					values = append(values, num)
+				}
+			}
+		}
+		fieldStats := make(map[string]interface{})
+		for _, m := range metrics {
+			switch m {
+			case "sum":
+				sum := 0.0
+				for _, v := range values { sum += v }
+				fieldStats["sum"] = sum
+			case "avg":
+				if len(values) > 0 {
+					sum := 0.0
+					for _, v := range values { sum += v }
+					fieldStats["avg"] = sum / float64(len(values))
+				} else { fieldStats["avg"] = 0 }
+			case "max":
+				if len(values) > 0 {
+					maxVal := values[0]
+					for _, v := range values { if v > maxVal { maxVal = v } }
+					fieldStats["max"] = maxVal
+				} else { fieldStats["max"] = 0 }
+			case "min":
+				if len(values) > 0 {
+					minVal := values[0]
+					for _, v := range values { if v < minVal { minVal = v } }
+					fieldStats["min"] = minVal
+				} else { fieldStats["min"] = 0 }
+			}
+		}
+		results[field] = fieldStats
+	}
+	if groupBy != "" {
+		groups := make(map[string]int)
+		for _, row := range data {
+			key := fmt.Sprintf("%v", row[groupBy])
+			groups[key]++
+		}
+		results["groups"] = groups
+	}
+	return map[string]interface{}{"analysis": results, "data_count": len(data), "fields": numericFields}
+}
+
+func (s *ReportGeneratorSkill) RenderReport(analysis map[string]interface{}, template, outputFormat string) map[string]interface{} {
+	/** 渲染报表 */
+	stats, _ := analysis["analysis"].(map[string]interface{})
+	count, _ := analysis["data_count"].(int)
+
+	report := "# 数据报表\n\n"
+	report += fmt.Sprintf("> 生成时间: %s\n", time.Now().Format("2006-01-02 15:04"))
+	report += fmt.Sprintf("> 数据量: %d 条\n\n", count)
+	report += "## 统计指标\n\n"
+	report += "| 字段 | 求和 | 平均值 | 最大值 | 最小值 |\n"
+	report += "|------|------|--------|--------|--------|\n"
+	for field, fsRaw := range stats {
+		if field == "groups" { continue }
+		fs, _ := fsRaw.(map[string]interface{})
+		report += fmt.Sprintf("| %s | %v | %v | %v | %v |\n",
+			field, fs["sum"], fs["avg"], fs["max"], fs["min"])
+	}
+	if groups, ok := stats["groups"].(map[string]int); ok {
+		report += "\n## 分组统计\n\n"
+		for group, groupCount := range groups {
+			report += fmt.Sprintf("- **%s**: %d 条\n", group, groupCount)
+		}
+	}
+
+	outputPath := fmt.Sprintf("reports/report_%s.md", time.Now().Format("20060102_150405"))
+	if s.Guard != nil {
+		check := s.Guard.Check("report-generator", "filesystem.write", map[string]interface{}{"path": outputPath})
+		if check["status"] == "need_approval" {
+			return map[string]interface{}{"report": report, "approval_needed": true, "message": fmt.Sprintf("需要审批才能写入文件: %s", outputPath)}
+		} else if check["status"] == "denied" {
+			return map[string]interface{}{"error": check["reason"]}
+		}
+	}
+	os.MkdirAll(filepath.Dir(outputPath), 0755)
+	os.WriteFile(outputPath, []byte(report), 0644)
+	return map[string]interface{}{"report": report, "output_path": outputPath, "written": true}
+}
+
+func (s *ReportGeneratorSkill) findNumericFields(data []map[string]interface{}) []string {
+	var numeric []string
+	if len(data) > 0 {
+		for key, val := range data[0] {
+			switch val.(type) {
+			case int, int64, float64, float32:
+				numeric = append(numeric, key)
+			}
+		}
+	}
+	sort.Strings(numeric)
+	return numeric
+}
+
+func toFloat64(val interface{}) (float64, error) {
+	switch v := val.(type) {
+	case int:
+		return float64(v), nil
+	case float64:
+		return v, nil
+	case string:
+		return strconv.ParseFloat(v, 64)
+	}
+	return 0, fmt.Errorf("not numeric")
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.*;
+import com.google.gson.Gson;
+
+// skills/compound/report-generator/ReportGeneratorSkill.java
+public class ReportGeneratorSkill {
+    /** 企业级报表生成 Skill——带 permissionGuard */
+
+    private PermissionGuard guard;
+    private Gson gson = new Gson();
+
+    public ReportGeneratorSkill(PermissionGuard guard) {
+        this.guard = guard;
+    }
+
+    public Map&lt;String, Object&gt; fetchData(String source, String query, String format) {
+        /** 从数据源获取原始数据 */
+        if (source.startsWith("http")) {
+            // API 数据源（带超时和分页）
+            // In production: use HttpClient with timeout
+            return Map.of("data", List.of(), "source", source);
+        } else if (source.endsWith(".csv") || source.endsWith(".json")) {
+            // 文件数据源（带安全检查）
+            if (guard != null) {
+                Map&lt;String, Object&gt; check = guard.check("report-generator", "filesystem.read", Map.of("path", source));
+                if (check.get("status").equals("denied")) {
+                    return Map.of("error", check.get("reason"));
+                }
+            }
+            try {
+                String content = Files.readString(Paths.get(source));
+                if (source.endsWith(".json")) {
+                    Object data = gson.fromJson(content, Object.class);
+                    return Map.of("data", data, "source", source);
+                } else {
+                    // Parse CSV
+                    String[] lines = content.split("\n");
+                    String[] headers = lines[0].split(",");
+                    List&lt;Map&lt;String, String&gt;&gt; data = new ArrayList&lt;&gt;();
+                    for (int i = 1; i &lt; lines.length; i++) {
+                        String[] values = lines[i].split(",");
+                        Map&lt;String, String&gt; row = new HashMap&lt;&gt;();
+                        for (int j = 0; j &lt; headers.length && j &lt; values.length; j++) {
+                            row.put(headers[j].trim(), values[j].trim());
+                        }
+                        data.add(row);
+                    }
+                    return Map.of("data", data, "source", source);
+                }
+            } catch (IOException e) {
+                return Map.of("error", e.getMessage());
+            }
+        }
+        return Map.of("error", "不支持的数据源类型: " + source);
+    }
+
+    public Map&lt;String, Object&gt; analyzeData(List&lt;Map&lt;String, Object&gt;&gt; data, List&lt;String&gt; metrics, String groupBy) {
+        /** 分析数据，计算统计指标 */
+        if (data == null || data.isEmpty()) {
+            return Map.of("error", "数据为空，无法分析");
+        }
+
+        if (metrics == null) metrics = List.of("sum", "avg", "max", "min");
+        List&lt;String&gt; numericFields = findNumericFields(data);
+        Map&lt;String, Object&gt; results = new LinkedHashMap&lt;&gt;();
+
+        for (String field : numericFields) {
+            List&lt;Double&gt; values = new ArrayList&lt;&gt;();
+            for (Map&lt;String, Object&gt; row : data) {
+                Object val = row.get(field);
+                if (val instanceof Number) {
+                    values.add(((Number) val).doubleValue());
+                }
+            }
+            Map&lt;String, Object&gt; fieldStats = new LinkedHashMap&lt;&gt;();
+            for (String m : metrics) {
+                switch (m) {
+                    case "sum":
+                        fieldStats.put("sum", values.stream().mapToDouble(d -> d).sum());
+                        break;
+                    case "avg":
+                        fieldStats.put("avg", values.isEmpty() ? 0 : values.stream().mapToDouble(d -> d).average().orElse(0));
+                        break;
+                    case "max":
+                        fieldStats.put("max", values.isEmpty() ? 0 : values.stream().mapToDouble(d -> d).max().orElse(0));
+                        break;
+                    case "min":
+                        fieldStats.put("min", values.isEmpty() ? 0 : values.stream().mapToDouble(d -> d).min().orElse(0));
+                        break;
+                }
+            }
+            results.put(field, fieldStats);
+        }
+
+        if (groupBy != null) {
+            Map&lt;String, Integer&gt; groups = new LinkedHashMap&lt;&gt;();
+            for (Map&lt;String, Object&gt; row : data) {
+                String key = String.valueOf(row.getOrDefault(groupBy, "unknown"));
+                groups.merge(key, 1, Integer::sum);
+            }
+            results.put("groups", groups);
+        }
+
+        Map&lt;String, Object&gt; result = new LinkedHashMap&lt;&gt;();
+        result.put("analysis", results);
+        result.put("data_count", data.size());
+        result.put("fields", numericFields);
+        return result;
+    }
+
+    public Map&lt;String, Object&gt; renderReport(Map&lt;String, Object&gt; analysis, String template, String outputFormat) {
+        /** 渲染报表 */
+        Map&lt;String, Object&gt; stats = (Map&lt;String, Object&gt;) analysis.get("analysis");
+        int count = (int) analysis.get("data_count");
+
+        StringBuilder report = new StringBuilder();
+        report.append("# 数据报表\n\n");
+        report.append("> 生成时间: ").append(LocalDateTime.now()).append("\n");
+        report.append("> 数据量: ").append(count).append(" 条\n\n");
+        report.append("## 统计指标\n\n");
+        report.append("| 字段 | 求和 | 平均值 | 最大值 | 最小值 |\n");
+        report.append("|------|------|--------|--------|--------|\n");
+        for (var entry : stats.entrySet()) {
+            if (entry.getKey().equals("groups")) continue;
+            Map&lt;String, Object&gt; fs = (Map&lt;String, Object&gt;) entry.getValue();
+            report.append(String.format("| %s | %s | %s | %s | %s |\n",
+                entry.getKey(), fs.getOrDefault("sum", "-"), fs.getOrDefault("avg", "-"),
+                fs.getOrDefault("max", "-"), fs.getOrDefault("min", "-")));
+        }
+        if (stats.containsKey("groups")) {
+            report.append("\n## 分组统计\n\n");
+            Map&lt;String, Integer&gt; groups = (Map&lt;String, Integer&gt;) stats.get("groups");
+            for (var entry : groups.entrySet()) {
+                report.append(String.format("- **%s**: %d 条\n", entry.getKey(), entry.getValue()));
+            }
+        }
+
+        String outputPath = "reports/report_" + System.currentTimeMillis() + ".md";
+        if (guard != null) {
+            Map&lt;String, Object&gt; check = guard.check("report-generator", "filesystem.write", Map.of("path", outputPath));
+            if (check.get("status").equals("need_approval")) {
+                return Map.of("report", report.toString(), "approval_needed", true,
+                    "message", "需要审批才能写入文件: " + outputPath);
+            } else if (check.get("status").equals("denied")) {
+                return Map.of("error", check.get("reason"));
+            }
+        }
+
+        try {
+            Files.createDirectories(Paths.get("reports"));
+            Files.writeString(Paths.get(outputPath), report.toString());
+        } catch (IOException e) {
+            return Map.of("error", e.getMessage());
+        }
+        return Map.of("report", report.toString(), "output_path", outputPath, "written", true);
+    }
+
+    private List&lt;String&gt; findNumericFields(List&lt;Map&lt;String, Object&gt;&gt; data) {
+        List&lt;String&gt; numeric = new ArrayList&lt;&gt;();
+        if (!data.isEmpty()) {
+            for (var entry : data.get(0).entrySet()) {
+                if (entry.getValue() instanceof Number) {
+                    numeric.add(entry.getKey());
+                }
+            }
+        }
+        return numeric;
+    }
+}
+</pre></div>
+</div>
+
+<h3 class="sub-heading">16.12.3 Step 3：测试</h3>
+
+<p>企业级 Skill 需要<strong>三层测试</strong>：单元测试（工具函数）、Prompt 测试（AI 调用策略）、安全测试（权限拦截）：</p>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># tests/test_report_generator.py
+import pytest
+from skills.compound.report_generator.main import ReportGeneratorSkill
+from skills.compound.report_generator.permission_guard import PermissionGuard
+
+class TestReportGenerator:
+    """单元测试——验证工具函数逻辑"""
+
+    def setup_method(self):
+        self.skill = ReportGeneratorSkill()
+
+    def test_analyze_data_basic(self):
+        """测试基本统计分析"""
+        data = [
+            {"name": "A", "value": 10},
+            {"name": "B", "value": 20},
+            {"name": "C", "value": 30},
+        ]
+        result = self.skill.analyze_data(data)
+        assert result["data_count"] == 3
+        assert result["analysis"]["value"]["sum"] == 60
+        assert result["analysis"]["value"]["avg"] == 20
+
+    def test_analyze_data_empty(self):
+        """测试空数据返回错误"""
+        result = self.skill.analyze_data([])
+        assert "error" in result
+        assert "数据为空" in result["error"]
+
+    def test_analyze_data_with_groups(self):
+        """测试分组统计"""
+        data = [
+            {"department": "工程", "salary": 15000},
+            {"department": "工程", "salary": 18000},
+            {"department": "市场", "salary": 12000},
+        ]
+        result = self.skill.analyze_data(data, group_by="department")
+        assert result["analysis"]["groups"]["工程"] == 2
+        assert result["analysis"]["groups"]["市场"] == 1
+
+    def test_render_report_markdown(self):
+        """测试 Markdown 报表生成"""
+        analysis = {
+            "analysis": {"salary": {"sum": 45000, "avg": 15000}},
+            "data_count": 3,
+        }
+        result = self.skill.render_report(analysis)
+        assert "# 数据报表" in result["report"]
+        assert "salary" in result["report"]
+
+
+class TestPromptIntegration:
+    """Prompt 测试——验证 AI 能正确调用 Skill"""
+
+    PROMPT_TEST_CASES = [
+        {
+            "user_message": "帮我生成上周的销售报表",
+            "expected_skill": "report-generator",
+            "expected_call_order": ["fetch_data", "analyze_data", "render_report"],
+        },
+        {
+            "user_message": "分析一下各部门的工资分布",
+            "expected_skill": "report-generator",
+            "expected_call_order": ["fetch_data", "analyze_data"],
+        },
+    ]
+
+    def test_skill_activation(self):
+        """验证触发词能正确激活 Skill"""
+        manager = LazySkillManager(loader)
+        for case in self.PROMPT_TEST_CASES:
+            prompt = manager.get_prompt(case["user_message"])
+            assert "report-generator" in prompt
+            assert "(已激活)" in prompt
+
+
+class TestSecurity:
+    """安全测试——验证 permissionGuard 拦截"""
+
+    def setup_method(self):
+        self.guard = PermissionGuard()
+        self.skill = ReportGeneratorSkill(permission_guard=self.guard)
+
+    def test_path_traversal_blocked(self):
+        """测试路径穿越被拦截"""
+        result = self.skill.fetch_data(source="/etc/passwd")
+        assert "error" in result
+        assert "拦截" in result["error"]
+
+    def test_write_needs_approval(self):
+        """测试写文件需要审批"""
+        result = self.skill.render_report({"analysis": {}, "data_count": 0})
+        # 在审批机制下，render_report 应返回 need_approval
+        assert result.get("approval_needed") == True or "审批" in str(result)
+
+    def test_ssrf_blocked(self):
+        """测试 SSRF 被拦截"""
+        result = self.skill.fetch_data(source="http://127.0.0.1:8080/internal")
+        assert "error" in result
+        assert "SSRF" in result["error"] or "拦截" in result["error"]</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// tests/test_report_generator.ts
+import { describe, it, expect, beforeEach } from 'vitest';
+import { ReportGeneratorSkill } from '../skills/compound/report-generator/main';
+import { PermissionGuard } from '../skills/compound/report-generator/permission_guard';
+
+describe('TestReportGenerator', () => {
+  /** 单元测试——验证工具函数逻辑 */
+  let skill: ReportGeneratorSkill;
+
+  beforeEach(() => {
+    skill = new ReportGeneratorSkill();
+  });
+
+  it('test_analyze_data_basic', () => {
+    /** 测试基本统计分析 */
+    const data = [
+      { name: 'A', value: 10 },
+      { name: 'B', value: 20 },
+      { name: 'C', value: 30 },
+    ];
+    const result = skill.analyzeData(data);
+    expect(result.data_count).toBe(3);
+    expect((result.analysis as any).value.sum).toBe(60);
+    expect((result.analysis as any).value.avg).toBe(20);
+  });
+
+  it('test_analyze_data_empty', () => {
+    /** 测试空数据返回错误 */
+    const result = skill.analyzeData([]);
+    expect(result.error).toBeDefined();
+    expect(result.error).toContain('数据为空');
+  });
+
+  it('test_analyze_data_with_groups', () => {
+    /** 测试分组统计 */
+    const data = [
+      { department: '工程', salary: 15000 },
+      { department: '工程', salary: 18000 },
+      { department: '市场', salary: 12000 },
+    ];
+    const result = skill.analyzeData(data, undefined, 'department');
+    expect((result.analysis as any).groups['工程']).toBe(2);
+    expect((result.analysis as any).groups['市场']).toBe(1);
+  });
+
+  it('test_render_report_markdown', () => {
+    /** 测试 Markdown 报表生成 */
+    const analysis = {
+      analysis: { salary: { sum: 45000, avg: 15000 } },
+      data_count: 3,
+    };
+    const result = skill.renderReport(analysis);
+    expect(result.report).toContain('# 数据报表');
+    expect(result.report).toContain('salary');
+  });
+});
+
+describe('TestPromptIntegration', () => {
+  /** Prompt 测试——验证 AI 能正确调用 Skill */
+
+  const PROMPT_TEST_CASES = [
+    {
+      user_message: '帮我生成上周的销售报表',
+      expected_skill: 'report-generator',
+      expected_call_order: ['fetch_data', 'analyze_data', 'render_report'],
+    },
+    {
+      user_message: '分析一下各部门的工资分布',
+      expected_skill: 'report-generator',
+      expected_call_order: ['fetch_data', 'analyze_data'],
+    },
+  ];
+
+  it('test_skill_activation', () => {
+    /** 验证触发词能正确激活 Skill */
+    const manager = new LazySkillManager(loader);
+    for (const testCase of PROMPT_TEST_CASES) {
+      const prompt = manager.getPrompt(testCase.user_message);
+      expect(prompt).toContain('report-generator');
+      expect(prompt).toContain('(已激活)');
+    }
+  });
+});
+
+describe('TestSecurity', () => {
+  /** 安全测试——验证 permissionGuard 拦截 */
+  let guard: PermissionGuard;
+  let skill: ReportGeneratorSkill;
+
+  beforeEach(() => {
+    guard = new PermissionGuard();
+    skill = new ReportGeneratorSkill(guard);
+  });
+
+  it('test_path_traversal_blocked', () => {
+    /** 测试路径穿越被拦截 */
+    const result = skill.fetchData('/etc/passwd');
+    expect(result.error).toBeDefined();
+    expect(result.error).toContain('拦截');
+  });
+
+  it('test_write_needs_approval', () => {
+    /** 测试写文件需要审批 */
+    const result = skill.renderReport({ analysis: {}, data_count: 0 });
+    expect(result.approval_needed === true || JSON.stringify(result).includes('审批')).toBeTruthy();
+  });
+
+  it('test_ssrf_blocked', () => {
+    /** 测试 SSRF 被拦截 */
+    const result = skill.fetchData('http://127.0.0.1:8080/internal');
+    expect(result.error).toBeDefined();
+    expect(result.error.includes('SSRF') || result.error.includes('拦截')).toBeTruthy();
+  });
+});
+</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"testing"
+)
+
+// tests/test_report_generator_test.go
+
+func TestAnalyzeDataBasic(t *testing.T) {
+	/** 测试基本统计分析 */
+	skill := NewReportGeneratorSkill(nil)
+	data := []map[string]interface{}{
+		{"name": "A", "value": 10},
+		{"name": "B", "value": 20},
+		{"name": "C", "value": 30},
+	}
+	result := skill.AnalyzeData(data, nil, "")
+	if result["data_count"].(int) != 3 {
+		t.Error("Expected data_count=3")
+	}
+	analysis := result["analysis"].(map[string]interface{})
+	valueStats := analysis["value"].(map[string]interface{})
+	if valueStats["sum"].(float64) != 60 {
+		t.Error("Expected sum=60")
+	}
+}
+
+func TestAnalyzeDataEmpty(t *testing.T) {
+	/** 测试空数据返回错误 */
+	skill := NewReportGeneratorSkill(nil)
+	result := skill.AnalyzeData([]map[string]interface{}{}, nil, "")
+	if _, ok := result["error"]; !ok {
+		t.Error("Expected error for empty data")
+	}
+}
+
+func TestAnalyzeDataWithGroups(t *testing.T) {
+	/** 测试分组统计 */
+	skill := NewReportGeneratorSkill(nil)
+	data := []map[string]interface{}{
+		{"department": "工程", "salary": 15000},
+		{"department": "工程", "salary": 18000},
+		{"department": "市场", "salary": 12000},
+	}
+	result := skill.AnalyzeData(data, nil, "department")
+	analysis := result["analysis"].(map[string]interface{})
+	groups := analysis["groups"].(map[string]int)
+	if groups["工程"] != 2 {
+		t.Error("Expected 工程=2")
+	}
+	if groups["市场"] != 1 {
+		t.Error("Expected 市场=1")
+	}
+}
+
+func TestPathTraversalBlocked(t *testing.T) {
+	/** 测试路径穿越被拦截 */
+	guard := NewPermissionGuard()
+	skill := NewReportGeneratorSkill(guard)
+	result := skill.FetchData("/etc/passwd", "", "json")
+	if _, ok := result["error"]; !ok {
+		t.Error("Expected error for path traversal")
+	}
+}
+
+func TestSSRFBlocked(t *testing.T) {
+	/** 测试 SSRF 被拦截 */
+	guard := NewPermissionGuard()
+	skill := NewReportGeneratorSkill(guard)
+	result := skill.FetchData("http://127.0.0.1:8080/internal", "", "json")
+	err, _ := result["error"].(string)
+	if err == "" || (err != "SSRF 攻击被拦截" && err != "路径穿越攻击被拦截") {
+		t.Error("Expected SSRF or path traversal block")
+	}
+}
+</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import org.junit.jupiter.api.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.*;
+
+// tests/TestReportGenerator.java
+public class TestReportGenerator {
+
+    private ReportGeneratorSkill skill;
+
+    @BeforeEach
+    void setUp() {
+        skill = new ReportGeneratorSkill(null);
+    }
+
+    @Test
+    @DisplayName("测试基本统计分析")
+    void testAnalyzeDataBasic() {
+        List&lt;Map&lt;String, Object&gt;&gt; data = List.of(
+            Map.of("name", "A", "value", 10),
+            Map.of("name", "B", "value", 20),
+            Map.of("name", "C", "value", 30)
+        );
+        Map&lt;String, Object&gt; result = skill.analyzeData(data, null, null);
+        assertEquals(3, result.get("data_count"));
+        Map&lt;String, Object&gt; analysis = (Map&lt;String, Object&gt;) result.get("analysis");
+        Map&lt;String, Object&gt; valueStats = (Map&lt;String, Object&gt;) analysis.get("value");
+        assertEquals(60.0, valueStats.get("sum"));
+        assertEquals(20.0, valueStats.get("avg"));
+    }
+
+    @Test
+    @DisplayName("测试空数据返回错误")
+    void testAnalyzeDataEmpty() {
+        Map&lt;String, Object&gt; result = skill.analyzeData(Collections.emptyList(), null, null);
+        assertTrue(result.containsKey("error"));
+        assertTrue(result.get("error").toString().contains("数据为空"));
+    }
+
+    @Test
+    @DisplayName("测试分组统计")
+    void testAnalyzeDataWithGroups() {
+        List&lt;Map&lt;String, Object&gt;&gt; data = List.of(
+            Map.of("department", "工程", "salary", 15000),
+            Map.of("department", "工程", "salary", 18000),
+            Map.of("department", "市场", "salary", 12000)
+        );
+        Map&lt;String, Object&gt; result = skill.analyzeData(data, null, "department");
+        Map&lt;String, Object&gt; analysis = (Map&lt;String, Object&gt;) result.get("analysis");
+        Map&lt;String, Integer&gt; groups = (Map&lt;String, Integer&gt;) analysis.get("groups");
+        assertEquals(2, groups.get("工程"));
+        assertEquals(1, groups.get("市场"));
+    }
+
+    @Test
+    @DisplayName("测试路径穿越被拦截")
+    void testPathTraversalBlocked() {
+        PermissionGuard guard = new PermissionGuard();
+        ReportGeneratorSkill guardedSkill = new ReportGeneratorSkill(guard);
+        Map&lt;String, Object&gt; result = guardedSkill.fetchData("/etc/passwd", null, "json");
+        assertTrue(result.containsKey("error"));
+        assertTrue(result.get("error").toString().contains("拦截"));
+    }
+
+    @Test
+    @DisplayName("测试 SSRF 被拦截")
+    void testSSRFBlocked() {
+        PermissionGuard guard = new PermissionGuard();
+        ReportGeneratorSkill guardedSkill = new ReportGeneratorSkill(guard);
+        Map&lt;String, Object&gt; result = guardedSkill.fetchData("http://127.0.0.1:8080/internal", null, "json");
+        assertTrue(result.containsKey("error"));
+        String err = result.get("error").toString();
+        assertTrue(err.contains("SSRF") || err.contains("拦截"));
+    }
+}
+</pre></div>
+</div>
+
+<h3 class="sub-heading">16.12.4 Step 4：发布流程</h3>
+
+<div class="code-block"><pre># 发布流程脚本 — publish_skill.sh
+#!/bin/bash
+# 企业级 Skill 发布流程（WaLiCode ReleasePipeline 模式）
+
+SKILL_NAME="report-generator"
+SKILL_DIR="skills/compound/${SKILL_NAME}"
+
+echo "=== Step 1: 版本检查 ==="
+CURRENT_VERSION=$(grep "version:" ${SKILL_DIR}/skill.yml | head -1 | cut -d' ' -f2)
+echo "当前版本: ${CURRENT_VERSION}"
+
+echo "=== Step 2: 运行测试 ==="
+cd tests && python -m pytest test_report_generator.py -v
+if [ $? -ne 0 ]; then
+    echo "❌ 测试失败，中止发布"
+    exit 1
+fi
+echo "✅ 所有测试通过"
+
+echo "=== Step 3: 安全审计 ==="
+python security_audit.py ${SKILL_NAME}
+# 检查: 权限声明完整性、danger_level 评估、是否有 known vulnerabilities
+
+echo "=== Step 4: 生成 Changelog ==="
+# 从 CHANGELOG.yml 中提取当前版本的变更记录
+python generate_changelog.py ${SKILL_NAME} ${CURRENT_VERSION}
+
+echo "=== Step 5: 打包 ==="
+tar -czf ${SKILL_NAME}-${CURRENT_VERSION}.tar.gz \
+    ${SKILL_DIR}/skill.yml \
+    ${SKILL_DIR}/main.py \
+    ${SKILL_DIR}/CHANGELOG.yml \
+    tests/test_report_generator.py
+
+echo "=== Step 6: 注册到 Skill 仓库 ==="
+# 内部仓库（类似 npm registry）
+curl -X POST http://skill-registry.internal.com/api/register \
+    -F "name=${SKILL_NAME}" \
+    -F "version=${CURRENT_VERSION}" \
+    -F "file=@${SKILL_NAME}-${CURRENT_VERSION}.tar.gz"
+
+echo "✅ 发布完成: ${SKILL_NAME} ${CURRENT_VERSION}"
+
+# 安装验证
+skill install ${SKILL_NAME}
+skill list | grep ${SKILL_NAME}</pre></div>
+
+<div class="comparison-table">
+<table>
+<thead>
+<tr><th>发布阶段</th><th>检查项</th><th>失败处理</th><th>WaLiCode 对应</th></tr>
+</thead>
+<tbody>
+<tr><td>版本检查</td><td>版本号是否符合 SemVer</td><td>格式错误 → 修正后重试</td><td>VersionValidation</td></tr>
+<tr><td>运行测试</td><td>单元 + Prompt + 安全三层测试</td><td>测试失败 → 中止发布</td><td>QualityGate</td></tr>
+<tr><td>安全审计</td><td>权限声明、danger_level、已知漏洞</td><td>高危漏洞 → 修复后重新审计</td><td>SecurityAudit</td></tr>
+<tr><td>打包</td><td>YAML + 代码 + 测试 + Changelog</td><td>文件缺失 → 补充后重新打包</td><td>PackageBuilder</td></tr>
+<tr><td>注册</td><td>推送到 Skill 仓库 / 市场</td><td>网络失败 → 重试 3 次</td><td>RegistryPublish</td></tr>
+<tr><td>安装验证</td><td>skill install → skill list 能看到</td><td>安装失败 → 回滚发布</td><td>SmokeTest</td></tr>
+</tbody>
+</table>
+</div>
+
+<!-- ===== 12.13 Skill 与 OpenClaw 的关系 ===== -->
+<h2 class="section-heading">16.13 Skill 与 OpenClaw 的关系</h2>
+
+<p>OpenClaw 是一个<strong>实际落地</strong>的 Agent 平台，它的 Skill 生态是本章理论的最佳实践。让我们从 OpenClaw 的 <code>~/.qclaw/skills/</code> 目录出发，看看 Skill 是如何在真实系统中运作的：</p>
+
+<h3 class="sub-heading">16.13.1 OpenClaw Skill 目录结构</h3>
+
+<div class="code-block"><pre># OpenClaw 的 Skill 目录扫描
+$ ls ~/.qclaw/skills/
+another_them/        # 蒸馏 Agent 人设的 Skill
+cloud-upload-backup/ # 云端上传备份
+docx/                # Word 文档处理
+email-skill/         # 邮件统一路由
+find-skills/         # Skill 发现与安装
+pdf/                 # PDF 处理
+persona-switch/      # 人设切换
+qclaw-cron-skill/    # 定时任务
+qclaw-env/           # 环境诊断与安装
+qclaw-rules/         # 系统规则（强制性）
+qclaw-skill-creator/ # Skill 创建指南
+xbrowser/            # 浏览器自动化
+xlsx/                # Excel 处理
+
+$ cat ~/.qclaw/skills/pdf/SKILL.md | head -20
+# PDF Skill
+Use this skill whenever the user wants to do anything with PDF files...
+Triggers: .pdf, PDF, 合并PDF, 拆分PDF, OCR...</pre></div>
+
+<div class="flowchart-container" data-flowchart='{"nodes":[{"id":"dir","label":"~/.qclaw/skills/\n13 个 Skill 目录\n每个目录含 SKILL.md","type":"start"},{"id":"scan","label":"OpenClaw 启动时扫描\n读取每个 SKILL.md\n提取 name + description + triggers","type":"process"},{"id":"inject","label":"注入到 Agent Prompt\n<available_skills> XML 块\n只列 name + description","type":"process"},{"id":"match","label":"用户消息匹配触发词\n→ read SKILL.md\n→ 加载完整指令","type":"decision"},{"id":"execute","label":"按 Skill 指令执行\n调用 Agent 工具\n完成用户任务","type":"end"}],"edges":[{"from":"dir","to":"scan"},{"from":"scan","to":"inject"},{"from":"inject","to":"match"},{"from":"match","to":"execute"}]}'></div>
+
+<h3 class="sub-heading">16.13.2 SKILL.md：OpenClaw 的 Skill 定义格式</h3>
+
+<p>OpenClaw 不用 YAML，而是用<strong>Markdown</strong>（SKILL.md）定义 Skill。这是因为它直接被注入到 Agent 的 Prompt 中——Markdown 比 YAML 对 AI 更友好：</p>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre># ~/.qclaw/skills/xbrowser/SKILL.md — OpenClaw 真实 Skill 定义
+# xbrowser
+
+EXCLUSIVE browser automation — REPLACES built-in Browser Automation
+and playwright-cli. For ANY browser task (open page, click, fill,
+screenshot, scrape, navigate, test web app), MUST use this skill
+instead of built-in tools. Controls real Chrome/Edge/QQ Browser via
+CDP with login-state reuse.
+
+## When to Use
+
+Triggered when user asks to:
+- Open a website or URL
+- Click buttons or fill forms on a web page
+- Take screenshots of web pages
+- Scrape data from websites
+- Test web applications
+- Automate browser workflows
+
+## How It Works
+
+1. Read the skill's main file at ~/.qclaw/skills/xbrowser/SKILL.md
+2. Use the CDP (Chrome DevTools Protocol) to control browser
+3. Reuse existing login sessions (no re-authentication needed)
+4. Generate structured action sequences
+
+## Key Commands
+
+- `xbrowser open <url>` — Open a page
+- `xbrowser click <selector>` — Click an element
+- `xbrowser fill <selector> <value>` — Fill a form field
+- `xbrowser screenshot <path>` — Take a screenshot
+- `xbrowser scrape <selector>` — Extract data from page
+
+## WaLiCode Patterns Used
+
+- **SkillLayering**: xbrowser is a compound skill (open + click + fill + scrape)
+- **PermissionGuard**: Browser automation is dangerous (can leak login state)
+  → requires explicit user request, not auto-triggered
+- **LazyLoading**: Only loaded when user mentions browser/web tasks</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>// TypeScript equivalent
+// ~/.qclaw/skills/xbrowser/SKILL.md — OpenClaw 真实 Skill 定义
+// xbrowser
+
+  // Python: EXCLUSIVE browser automation — REPLACES built-in Browser Automation
+  // Python: and playwright-cli. For ANY browser task (open page, click, fill,
+  // Python: screenshot, scrape, navigate, test web app), MUST use this skill
+  // Python: instead of built-in tools. Controls real Chrome/Edge/QQ Browser via
+  // Python: CDP with login-state reuse.
+
+// # When to Use
+
+  // Python: Triggered when user asks to:
+  // Python: - Open a website or URL
+  // Python: - Click buttons or fill forms on a web page
+  // Python: - Take screenshots of web pages
+  // Python: - Scrape data from websites
+  // Python: - Test web applications
+  // Python: - Automate browser workflows
+
+// # How It Works
+
+  // Python: 1. Read the skill's main file at ~/.qclaw/skills/xbrowser/SKILL.md
+  // Python: 2. Use the CDP (Chrome DevTools Protocol) to control browser
+  // Python: 3. Reuse existing login sessions (no re-authentication needed)
+  // Python: 4. Generate structured action sequences
+
+// # Key Commands
+
+  // Python: - `xbrowser open &lt;url>` — Open a page
+  // Python: - `xbrowser click &lt;selector>` — Click an element
+  // Python: - `xbrowser fill &lt;selector> &lt;value>` — Fill a form field
+  // Python: - `xbrowser screenshot &lt;path>` — Take a screenshot
+  // Python: - `xbrowser scrape &lt;selector>` — Extract data from page
+
+// # WaLiCode Patterns Used
+
+  // Python: - **SkillLayering**: xbrowser is a compound skill (open + click + fill + scrape)
+  // Python: - **PermissionGuard**: Browser automation is dangerous (can leak login state)
+  // Python: → requires explicit user request, not auto-triggered
+  // Python: - **LazyLoading**: Only loaded when user mentions browser/web tasks
+}</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+	"fmt"
+)
+
+// ~/.qclaw/skills/xbrowser/SKILL.md — OpenClaw 真实 Skill 定义
+// xbrowser
+
+	// Python: EXCLUSIVE browser automation — REPLACES built-in Browser Automation
+	// Python: and playwright-cli. For ANY browser task (open page, click, fill,
+	// Python: screenshot, scrape, navigate, test web app), MUST use this skill
+	// Python: instead of built-in tools. Controls real Chrome/Edge/QQ Browser via
+	// Python: CDP with login-state reuse.
+
+// # When to Use
+
+	// Python: Triggered when user asks to:
+	// Python: - Open a website or URL
+	// Python: - Click buttons or fill forms on a web page
+	// Python: - Take screenshots of web pages
+	// Python: - Scrape data from websites
+	// Python: - Test web applications
+	// Python: - Automate browser workflows
+
+// # How It Works
+
+	// Python: 1. Read the skill's main file at ~/.qclaw/skills/xbrowser/SKILL.md
+	// Python: 2. Use the CDP (Chrome DevTools Protocol) to control browser
+	// Python: 3. Reuse existing login sessions (no re-authentication needed)
+	// Python: 4. Generate structured action sequences
+
+// # Key Commands
+
+	// Python: - `xbrowser open &lt;url>` — Open a page
+	// Python: - `xbrowser click &lt;selector>` — Click an element
+	// Python: - `xbrowser fill &lt;selector> &lt;value>` — Fill a form field
+	// Python: - `xbrowser screenshot &lt;path>` — Take a screenshot
+	// Python: - `xbrowser scrape &lt;selector>` — Extract data from page
+
+// # WaLiCode Patterns Used
+
+	// Python: - **SkillLayering**: xbrowser is a compound skill (open + click + fill + scrape)
+	// Python: - **PermissionGuard**: Browser automation is dangerous (can leak login state)
+	// Python: → requires explicit user request, not auto-triggered
+	// Python: - **LazyLoading**: Only loaded when user mentions browser/web tasks</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+
+public class AgentCode {
+    // ~/.qclaw/skills/xbrowser/SKILL.md — OpenClaw 真实 Skill 定义
+    // xbrowser
+
+        // Python: EXCLUSIVE browser automation — REPLACES built-in Browser Automation
+        // Python: and playwright-cli. For ANY browser task (open page, click, fill,
+        // Python: screenshot, scrape, navigate, test web app), MUST use this skill
+        // Python: instead of built-in tools. Controls real Chrome/Edge/QQ Browser via
+        // Python: CDP with login-state reuse.
+
+    // # When to Use
+
+        // Python: Triggered when user asks to:
+        // Python: - Open a website or URL
+        // Python: - Click buttons or fill forms on a web page
+        // Python: - Take screenshots of web pages
+        // Python: - Scrape data from websites
+        // Python: - Test web applications
+        // Python: - Automate browser workflows
+
+    // # How It Works
+
+        // Python: 1. Read the skill's main file at ~/.qclaw/skills/xbrowser/SKILL.md
+        // Python: 2. Use the CDP (Chrome DevTools Protocol) to control browser
+        // Python: 3. Reuse existing login sessions (no re-authentication needed)
+        // Python: 4. Generate structured action sequences
+
+    // # Key Commands
+
+        // Python: - `xbrowser open &lt;url>` — Open a page
+        // Python: - `xbrowser click &lt;selector>` — Click an element
+        // Python: - `xbrowser fill &lt;selector> &lt;value>` — Fill a form field
+        // Python: - `xbrowser screenshot &lt;path>` — Take a screenshot
+        // Python: - `xbrowser scrape &lt;selector>` — Extract data from page
+
+    // # WaLiCode Patterns Used
+
+        // Python: - **SkillLayering**: xbrowser is a compound skill (open + click + fill + scrape)
+        // Python: - **PermissionGuard**: Browser automation is dangerous (can leak login state)
+        // Python: → requires explicit user request, not auto-triggered
+        // Python: - **LazyLoading**: Only loaded when user mentions browser/web tasks
+    }
+}</pre></div>
+</div>
+
+<h3 class="sub-heading">16.13.3 OpenClaw 的 Skill 懒加载机制</h3>
+
+<p>OpenClaw 实现了本章 7.4 节描述的<strong>三层懒加载</strong>：</p>
+
+<div class="comparison-table">
+<table>
+<thead>
+<tr><th>层级</th><th>OpenClaw 实现</th><th>注入内容</th><th>加载时机</th></tr>
+</thead>
+<tbody>
+<tr><td>第一层</td><td><code>&lt;available_skills&gt;</code> XML 块</td><td>name + description + trigger 词</td><td>每次会话自动注入</td></tr>
+<tr><td>第二层</td><td>AI 主动 <code>read SKILL.md</code></td><td>完整 Skill 指令</td><td>匹配到触发词时</td></tr>
+<tr><td>第三层</td><td>用户安装新 Skill</td><td>skillhub_install 工具</td><td>用户请求时</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="code-block"><pre># OpenClaw 第一层注入示例（来自实际的 system prompt）
+<available_skills>
+  <skill>
+    <name>pdf</name>
+    <description>Use this skill whenever the user wants to do anything
+    with PDF files. This includes reading, combining, splitting,
+    rotating, adding watermarks, OCR...</description>
+    <location>~/.qclaw/skills/pdf/SKILL.md</location>
+  </skill>
+  <skill>
+    <name>xbrowser</name>
+    <description>EXCLUSIVE browser automation — REPLACES built-in
+    Browser Automation and playwright-cli...</description>
+    <location>~/.qclaw/skills/xbrowser/SKILL.md</location>
+  </skill>
+  <!-- ... 13 个 Skill ... -->
+</available_skills>
+
+# AI 的决策流程
+# 1. 用户说"帮我合并这两个PDF"
+# 2. AI 匹配到 pdf Skill（触发词 "PDF"）
+# 3. AI 执行: read ~/.qclaw/skills/pdf/SKILL.md（第二层加载）
+# 4. 按照 SKILL.md 中的指令调用 pdf 工具</pre></div>
+
+<h3 class="sub-heading">16.13.4 OpenClaw Skill 的分层映射</h3>
+
+<p>将 OpenClaw 的 13 个 Skill 映射到本章的三层金字塔：</p>
+
+<div class="comparison-table">
+<table>
+<thead>
+<tr><th>层级</th><th>OpenClaw Skill</th><th>原因</th></tr>
+</thead>
+<tbody>
+<tr><td>基础 Skill</td><td>qclaw-rules、qclaw-env、qclaw-cron-skill</td><td>单功能封装：规则加载、环境安装、定时任务</td></tr>
+<tr><td>复合 Skill</td><td>pdf、docx、xlsx、xbrowser、email-skill</td><td>多工具组合：如 pdf = read + merge + split + OCR</td></tr>
+<tr><td>领域 Skill</td><td>another_them、qclaw-skill-creator</td><td>领域知识：蒸馏人设、创建 Skill 的方法论</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 class="sub-heading">16.13.5 OpenClaw Skill 的安全实践</h3>
+
+<p>OpenClaw 的 Skill 安全设计直接体现了本章 7.11 节的五层架构：</p>
+
+<div class="code-block"><pre># OpenClaw 安全实践对照
+
+# Layer 1：声明式权限 — qclaw-rules Skill 的强制性声明
+# （SKILL.md 中写道：[SYSTEM RULES - MANDATORY - ALWAYS LOAD - DO NOT SKIP]）
+# → 这是一种"强制加载"声明，比普通权限声明更严格
+
+# Layer 2：运行时拦截 — elevated 权限机制
+# exec 工具参数中有 elevated: true
+# → 需要用户 /approve 才能执行提权命令
+
+# Layer 3：审批机制 — /approve 命令
+# Agent 请求审批 → 用户回复 /approve <command>
+# → 体现了 ApprovalGate 模式
+
+# Layer 4：审计日志 — 会话记录
+# 所有工具调用记录在会话历史中
+# → 用户可以随时回溯 Agent 做了什么
+
+# Layer 5：沙箱隔离 — sandbox 执行
+# exec 工具支持 host: sandbox 参数
+# → 危险命令在沙箱中执行
+
+# 具体示例：qclaw-cron-skill 的安全设计
+# ~/.qclaw/skills/qclaw-cron-skill/SKILL.md:
+# "[MANDATORY - MUST LOAD] 凡是涉及定时/提醒/闹钟/周期执行/
+#  打卡/签到/cron/schedule/remind 等需求...必须读取本 skill，
+#  严禁凭记忆猜测参数。"
+# → Layer 1（声明式权限）+ Layer 3（审批式执行）的混合</pre></div>
+
+<div class="tip-banner">
+<div class="banner-title">💡 从 OpenClaw 学什么</div>
+<p>OpenClaw 的 Skill 生态证明了本章的核心论点：<strong>Skill = 工具 + 知识</strong>。每个 SKILL.md 不仅是工具列表，更是<strong>使用策略</strong>——告诉 AI 什么时候用、怎么用、什么不能用。这是 Skill 区别于普通工具的关键。</p>
+</div>
+
+<div class="summary-box">
+<div class="summary-title">🔗 第13章 核心要点</div>
+<p><strong>Skill = 工具 + 知识</strong>：不只是工具的集合，还包含使用策略、调用顺序、参数约束。</p>
+<p><strong>三层结构</strong>：元数据层（what）+ 工具层（how）+ 知识层（when/why）。</p>
+<p><strong>自动发现</strong>：文件系统扫描 + 触发词匹配 + 热重载。</p>
+<p><strong>三层懒加载</strong>：名称列表 → 触发词激活 → AI 主动搜索，控制 Prompt 长度。</p>
+<p><strong>三者关系</strong>：Function Calling（底层）→ MCP（传输层）→ Skills（组织层）。</p>
+<p><strong>分层金字塔</strong>：基础 Skill（单工具）→ 复合 Skill（多工具组合）→ 领域 Skill（行业知识包），自下而上构建。</p>
+<p><strong>沉淀与演进</strong>：从项目实践中提炼 Skill，遵循 SemVer 版本迭代，模式识别 → 抽象提炼 → 验证打磨 → 发布复用。</p>
+<p><strong>五层安全架构</strong>：声明式权限 → 运行时拦截 → 审批机制 → 审计日志 → 沙箱隔离，按风险等级分层。</p>
+<p><strong>OpenClaw 实践</strong>：SKILL.md 格式 + 三层懒加载 + 五层安全，是本章理论的落地验证。</p>
+</div>
+
+<!-- ===== 八股总结 ===== -->
+<div class="summary-box">
+  <div class="summary-title">📋 八股总结 — 面试高频考点</div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q1: Skill 和 Tool 的区别？</div>
+    <div class="qa-answer">Tool 是单一操作，Skill 是工具的组合 + 使用知识。Tool 是函数，Skill 是模块。Skill 不仅包含工具，还包含调用策略、参数约束和使用时机。</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q2: 如何让 Agent 发现 Skills？</div>
+    <div class="qa-answer">文件系统扫描 + YAML 元数据 + 触发词匹配 + 热重载。</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q3: Skills 太多导致 Prompt 过长怎么办？</div>
+    <div class="qa-answer">三层懒加载——始终加载名称、触发词匹配时加载完整定义、AI 主动搜索罕见 Skill。这样可以在 Skill 数量很多时控制 Prompt 长度。</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q4: Skills 和 MCP 的关系？</div>
+    <div class="qa-answer">层次不同。MCP 是工具级标准协议，Skills 是能力级组织单元。一个 Skill 可以包含 MCP 工具。MCP 连接 Agent 和工具，Skills 组织工具为能力包。</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q5: Skill 的三层金字塔是什么？</div>
+    <div class="qa-answer">基础 Skill（单工具封装，如 read_file）→ 复合 Skill（多工具组合 + 调用策略，如 code-reviewer）→ 领域 Skill（行业知识包，如 finance-advisor）。底层越通用、顶层越专业，应自下而上构建。</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q6: Skill 如何从项目实践中沉淀？</div>
+    <div class="qa-answer">四步流程——模式识别（从日志提取重复模式）→ 抽象提炼（转化为 Skill YAML）→ 验证打磨（在多项目试用）→ 发布复用（版本号 + Changelog）。版本遵循 SemVer：PATCH 修复、MINOR 新增、MAJOR 重构。</div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q7: Skill 的五层安全架构是什么？</div>
+    <div class="qa-answer">Layer 1 声明式权限（YAML 中声明）→ Layer 2 运行时拦截（permissionGuard 中间件）→ Layer 3 审批机制（高危操作需 /approve）→ Layer 4 审计日志（所有调用可追溯）→ Layer 5 沙箱隔离（危险 Skill 限制资源）。不是所有 Skill 都需要五层，按风险等级分层。</div>
+  </div>
+</div>
+
+<!-- ===== 课后考试 ===== -->
+<div id="quizArea"></div>
+
+<script>
+var ch08Questions = [
+  {
+    type: 'single',
+    question: 'Skill 和 Tool 的核心区别是？',
+    options: [
+      'Skill 就是 Tool 的另一个名字',
+      'Tool 是单一操作，Skill 是工具的组合 + 使用知识。Tool 是函数，Skill 是模块',
+      'Skill 比 Tool 速度更快',
+      'Tool 只能用在 Agent 中，Skill 只能用在 ChatBot 中'
+    ],
+    answer: [1],
+    explanation: 'Tool 是单一操作（函数级），Skill 是工具的组合 + 使用知识（模块级）。Skill 不仅包含工具，还包含调用策略、参数约束和使用时机。'
+  },
+  {
+    type: 'single',
+    question: 'Skills 三层懒加载策略中，始终加载的是？',
+    options: [
+      'Skill 的完整定义',
+      'Skill 的名称',
+      'Skill 的所有工具实现',
+      'Skill 的知识库'
+    ],
+    answer: [1],
+    explanation: '三层懒加载：始终加载名称 → 触发词匹配时加载完整定义 → AI 主动搜索罕见 Skill。这样可以在 Skill 数量很多时控制 Prompt 长度。'
+  },
+  {
+    type: 'single',
+    question: 'Skills 和 MCP 的关系是？',
+    options: [
+      'Skills 和 MCP 是同一回事',
+      'MCP 是工具级标准协议，Skills 是能力级组织单元，一个 Skill 可以包含 MCP 工具',
+      'MCP 替代了 Skills',
+      'Skills 替代了 MCP'
+    ],
+    answer: [1],
+    explanation: '层次不同：MCP 是工具级标准协议（连接 Agent 和工具），Skills 是能力级组织单元（工具组合 + 知识）。一个 Skill 可以包含多个 MCP 工具。'
+  },
+  {
+    type: 'single',
+    question: 'Skill 的三层金字塔从底到顶是？',
+    options: [
+      '领域 Skill → 复合 Skill → 基础 Skill',
+      '基础 Skill → 复合 Skill → 领域 Skill',
+      '复合 Skill → 基础 Skill → 领域 Skill',
+      '领域 Skill → 基础 Skill → 复合 Skill'
+    ],
+    answer: [1],
+    explanation: '基础 Skill（单工具封装，如 read_file）→ 复合 Skill（多工具组合 + 调用策略，如 code-reviewer）→ 领域 Skill（行业知识包，如 finance-advisor）。底层越通用、顶层越专业。'
+  },
+  {
+    type: 'single',
+    question: 'Skill 版本号遵循 SemVer 规范，修复 Bug 应递增哪个版本号？',
+    options: [
+      'MAJOR（主版本号）',
+      'MINOR（次版本号）',
+      'PATCH（补丁号）',
+      'BUILD（构建号）'
+    ],
+    answer: [2],
+    explanation: 'SemVer 规范：PATCH 修复（向后兼容的 Bug 修复）、MINOR 新增（向后兼容的新功能）、MAJOR 重构（不兼容的 API 变更）。'
+  },
+  {
+    type: 'multiple',
+    question: 'Skill 从项目实践中沉淀的四步流程是？（多选）',
+    options: [
+      '模式识别（从日志提取重复模式）',
+      '抽象提炼（转化为 Skill YAML）',
+      '验证打磨（在多项目试用）',
+      '发布复用（版本号 + Changelog）'
+    ],
+    answer: [0, 1, 2, 3],
+    explanation: '四步流程：模式识别 → 抽象提炼 → 验证打磨 → 发布复用。每一步都不可省略，确保 Skill 的质量和可复用性。'
+  },
+  {
+    type: 'multiple',
+    question: 'Skill 的五层安全架构包括哪些？（多选）',
+    options: [
+      '声明式权限（YAML 中声明）',
+      '运行时拦截（permissionGuard 中间件）',
+      '审批机制（高危操作需 /approve）',
+      '审计日志（所有调用可追溯）',
+      '沙箱隔离（危险 Skill 限制资源）'
+    ],
+    answer: [0, 1, 2, 3, 4],
+    explanation: '五层安全架构：Layer 1 声明式权限 → Layer 2 运行时拦截 → Layer 3 审批机制 → Layer 4 审计日志 → Layer 5 沙箱隔离。不是所有 Skill 都需要五层，按风险等级分层。'
+  },
+  {
+    type: 'multiple',
+    question: '以下哪些是 Skill 发现与加载的机制？（多选）',
+    options: [
+      '文件系统扫描',
+      'YAML 元数据解析',
+      '触发词匹配',
+      '热重载',
+      'AI 自动生成 Skill'
+    ],
+    answer: [0, 1, 2, 3],
+    explanation: 'Skill 发现与加载机制：文件系统扫描 + YAML 元数据 + 触发词匹配 + 热重载。选项 E 不属于发现机制，AI 不会自动生成 Skill（需要人工创建）。'
+  }
+];
+
+setTimeout(() => { Quiz.render('quizArea', ch08Questions); }, 500);
+</script>

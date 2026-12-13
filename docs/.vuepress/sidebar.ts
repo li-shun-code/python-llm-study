@@ -1,14 +1,15 @@
 import { sidebar } from "vuepress-theme-hope";
 
 export default sidebar({
-  // 场景实验室：统一指向 20 关交互工作台与配套专题文档
+  // 场景实验室：ToyAgent 26 关交互工作台 + AI Agent 29 章通识教程
   "/agent-lab/": [
     {
-      text: "场景实验室（20 关交互工作台）",
+      text: "ToyAgent 实验室与通识教程",
       collapsible: false,
       children: [
         "README.md",
         "studio.md",
+        "guide.md",
       ],
     },
     {

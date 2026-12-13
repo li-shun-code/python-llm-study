@@ -1,45 +1,46 @@
 ---
-title: 场景实验室总览（20 关交互工作台）
+title: ToyAgent 场景实验室与 AI Agent 通识教程总览
 ---
 
-# Agent 场景实验室（20 关渐进式工作台）
+# ToyAgent 26 关场景实验室 & AI Agent 通识教程
 
-这里把现代大模型应用与 Agent 工程拆成 **5 条能力弧线、20 个可交互实验关卡**——从 10 行最小对话 MVP 起步，逐关叠加 System Prompt、JSON 自愈、滑动窗口记忆、长期画像、上下文压缩、混合 RAG、Function Calling、MCP、ReAct、工作流编排、Hooks、Harness 护栏与自动化评测。
+本专区基于开源项目 [fuzhengwei/ToyAgent](https://github.com/fuzhengwei/ToyAgent)（Apache-2.0）与 [fuzhengwei/ai-agent-guide](https://github.com/fuzhengwei/ai-agent-guide)（Apache-2.0 / MIT）完整集成，并改造为 **100% 纯静态浏览器端引擎**，无需部署后端即可在 GitHub Pages 直接交互运行。
 
-::: tip 立即开始动手实验
-**[打开 20 关场景实验室交互工作台 →](/agent-lab/studio.html)**
-
-每一关均支持：
-- **本地沙盒 / 浏览器直连真模型**：默认零配置秒跑；配置 DeepSeek / 通义千问 / OpenAI / 本地 Ollama 后可由本机浏览器直连真实 SSE 流式接口（密钥仅存本地 `localStorage`）。
-- **机制开启 vs 翻车对照（A/B 实验）**：一键并排对比「裸奔翻车」与「工程护栏生效」的真实差异。
-- **执行轨迹与 HTTP/SSE 报文透视**：逐步查看每一步状态变化与底层 JSON / SSE 数据流。
-- **Python / Java / JavaScript 多语言源码 + 浏览器本地改 Bug 挑战 + 面试问答与自测**。
+::: tip 立即开始
+- **[打开 ToyAgent 26 关场景实验室 →](/agent-lab/studio.html)**（3D 学习地图 + 7 套主题 + 27 篇原理文章 + Java/Python/TS/Go/JS 五语言代码切换 + Mermaid 执行流程图 + 本地 Mock / 真模型直连）
+- **[打开 AI Agent 通识教程（29 章可视化）→](/agent-lab/guide.html)**（30 篇渐进式章节 + 111 个交互动画 + 面试八股 + 模拟考试 + 阅读进度 + AI 学习助手）
 :::
 
-## 20 关能力演进地图
+## ToyAgent 26 个渐进式场景地图
 
-| 弧线 | 关卡直达 | 核心增量能力 | 建议优先级 |
+| 弧线 | 场景直达 | 接口类 | 核心增量能力 |
 | --- | --- | --- | --- |
-| **弧线一 · 基础内核** | [01. 最小对话 MVP](/agent-lab/studio.html#step01) | 判空 + 超时保护，`temperature` / `max_tokens` 控制 | A 必学 |
-| **弧线一 · 基础内核** | [02. System Prompt 三层结构](/agent-lab/studio.html#step02) | 角色设定 + 越界拒答边界 + 输出格式契约 | A 必学 |
-| **弧线一 · 基础内核** | [03. 强制 JSON 与格式自愈](/agent-lab/studio.html#step03) | 脏外壳清洗 + Schema 校验 + 报错回喂重试闭环 | A 必学 |
-| **弧线二 · 上下文、记忆与检索** | [04. 滑动窗口短期记忆](/agent-lab/studio.html#step04) | 真实多轮会话状态维护与滑动窗口防爆窗裁剪 | A 必学 |
-| **弧线二 · 上下文、记忆与检索** | [05. 长期画像记忆与冲突更新](/agent-lab/studio.html#step05) | 跨会话事实抽取、持久化画像与冲突覆盖消解 | A 必学 |
-| **弧线二 · 上下文、记忆与检索** | [06. 上下文工程与 Token 预算压缩](/agent-lab/studio.html#step06) | Token 预算分配、工具报文白名单瘦身与滚动摘要 | A 必学 |
-| **弧线二 · 上下文、记忆与检索** | [07. RAG 检索与防幻觉](/agent-lab/studio.html#step07) | 文档重叠切块召回 + 相似度阈值短路拒答 | A 必学 |
-| **弧线二 · 上下文、记忆与检索** | [08. 混合检索 + Rerank 与 Agentic RAG](/agent-lab/studio.html#step08) | 向量 + BM25 + RRF + Rerank + 闲聊跳过检索路由 | B 进阶 |
-| **弧线三 · 工具、协议与 ReAct 核心** | [09. Function Calling 白名单调工具](/agent-lab/studio.html#step09) | 白名单工具注册表 + 严格 Schema 参数校验 | A 必学 |
-| **弧线三 · 工具、协议与 ReAct 核心** | [10. MCP 标准化工具协议](/agent-lab/studio.html#step10) | `tools/list` 动态发现与跨 Server 热插拔调用 | A 必学 |
-| **弧线三 · 工具、协议与 ReAct 核心** | [11. ReAct 思考-行动-观察循环](/agent-lab/studio.html#step11) | 多步自主推理闭环 + `max_steps` 熔断保险丝 | A 必学 |
-| **弧线三 · 工具、协议与 ReAct 核心** | [12. 推理模型与多模态视觉](/agent-lab/studio.html#step12) | `reasoning_content` 草稿纸分离 + 图文联合诊断 | B 进阶 |
-| **弧线四 · 五大工作流编排模式** | [13. Prompt Chaining 链式流水线与门禁](/agent-lab/studio.html#step13) | 拆解串行流水线 + 确定性 Gate 拦截防幻觉传导 | A 必学 |
-| **弧线四 · 五大工作流编排模式** | [14. Parallelization 并行分片与投票共识](/agent-lab/studio.html#step14) | 并发分片降低延迟 + Quorum 多数投票降错判 | B 进阶 |
-| **弧线四 · 五大工作流编排模式** | [15. Evaluator-Optimizer 反思自检循环](/agent-lab/studio.html#step15) | 生成-挑刺-定向重写 + 达标早停与最大轮次保护 | A 必学 |
-| **弧线四 · 五大工作流编排模式** | [16. Multi-Agent 路由与主管-工人编排](/agent-lab/studio.html#step16) | 总控拆解复合诉求 + 专岗并行执行与统一汇总 | B 进阶 |
-| **弧线五 · Harness 护栏、Hooks 与评测上线** | [17. Agent Hooks 生命周期拦截器](/agent-lab/studio.html#step17) | `preToolUse` 高危阻断 + `postToolUse` 全自动审计 | A 必学 |
-| **弧线五 · Harness 护栏、Hooks 与评测上线** | [18. Harness 护栏：PII 脱敏与 HIL 人工审批](/agent-lab/studio.html#step18) | 本地 PII 脱敏 + 提示词注入拦截 + 大额人工审批 | A 必学 |
-| **弧线五 · Harness 护栏、Hooks 与评测上线** | [19. 自动化评测与 LLM-as-a-Judge](/agent-lab/studio.html#step19) | 黄金回归测试集 + 多维打分 + 上线门禁防退化 | A 必学 |
-| **弧线五 · Harness 护栏、Hooks 与评测上线** | [20. ToyHarness 全流程合体（终章）](/agent-lab/studio.html#step20) | 19 关能力合体，直通企业级智能客服实战终章 | A 必学 |
+| **基础内核** | [01. 对话智能体](/agent-lab/studio.html#step01) | `ChatAgent` | 最小 MVP：接通模型 `chat(input)` |
+| **基础内核** | [02. 提示词工程](/agent-lab/studio.html#step02) | `PromptAgent` | 系统提示词三层结构 |
+| **基础内核** | [03. ReAct 智能体](/agent-lab/studio.html#step03) | `ReActAgent` | 思考-行动-观察循环 |
+| **基础内核** | [04. 工具调用](/agent-lab/studio.html#step04) | `ToolCallAgent` | Function Calling 给模型装上手脚 |
+| **记忆与知识** | [05. 记忆系统](/agent-lab/studio.html#step05) | `MemoryAgent` | 多轮记忆 + 上下文压缩 |
+| **记忆与知识** | [06. 意图路由](/agent-lab/studio.html#step06) | `RouterAgent` | 意图识别 + 决策中枢 |
+| **记忆与知识** | [07. RAG 检索增强](/agent-lab/studio.html#step07) | `RagAgent` | 检索增强生成，戴着资料说话 |
+| **记忆与知识** | [08. LLM-Wiki 知识编译](/agent-lab/studio.html#step08) | `WikiAgent` | 知识编译一次、持久维护、增量沉淀 |
+| **工具的进化** | [09. MCP 协议](/agent-lab/studio.html#step09) | `McpAgent` | 工具标准化接口 `tools/list` + `tools/call` |
+| **工具的进化** | [10. 技能编排](/agent-lab/studio.html#step10) | `SkillAgent` | Skills L0/L1/L2 工具组合与复用 |
+| **工具的进化** | [11. 工具注册表](/agent-lab/studio.html#step11) | `RegistryAgent` | `ToolDefinition` 协议：注册/发现/热注销 |
+| **协作与派遣** | [12. 多智能体协作](/agent-lab/studio.html#step12) | `MultiAgent` | 规划-研究-写作-审查流水线 |
+| **协作与派遣** | [13. 子代理](/agent-lab/studio.html#step13) | `SubagentAgent` | `spawn` 全新上下文 / `fork` 继承父会话 |
+| **协作与派遣** | [14. A2A 协作](/agent-lab/studio.html#step14) | `A2AAgent` | Agent Card 名片发现 + `task_id` 跨代理协作 |
+| **运行时与工程化** | [15. Loop 运行时](/agent-lab/studio.html#step15) | `LoopAgent` | 守卫 + 保险丝 + 兜底 |
+| **运行时与工程化** | [16. 工作流状态机](/agent-lab/studio.html#step16) | `WorkflowAgent` | LangGraph 思想：节点 + 条件边 + 状态 |
+| **运行时与工程化** | [17. ReAct 运行时](/agent-lab/studio.html#step17) | `RuntimeAgent` | turn/step 两级循环 + 上下文裁剪 + `TurnEndReason` |
+| **运行时与工程化** | [18. 全流程智能体](/agent-lab/studio.html#step18) | `FullAgent` | 守卫 + 记忆 + ReAct + 工具 + 保险丝综合链路 |
+| **人机协同与安全** | [19. 人工介入](/agent-lab/studio.html#step19) | `AskAgent` | `ask_user_question`：提问挂起 → 人工答复续跑 |
+| **人机协同与安全** | [20. 审批门禁](/agent-lab/studio.html#step20) | `ApprovalAgent` | 风险分级 + 审批挂起 + 会话免审 + 超时拒绝 |
+| **人机协同与安全** | [21. 沙箱纵深防御](/agent-lab/studio.html#step21) | `SandboxAgent` | 策略 / 黑名单 / 边界 / 规范化四层拦截 |
+| **人机协同与安全** | [22. 事件溯源](/agent-lab/studio.html#step22) | `EventSourcedAgent` | JSONL 事件流 append-only + 回放投影重建状态 |
+| **扩展与形态** | [23. 插件机制](/agent-lab/studio.html#step23) | `PluginAgent` | `AgentPlugin` 契约 + 隔离加载 + 批量注册/注销 |
+| **扩展与形态** | [24. Hooks 钩子](/agent-lab/studio.html#step24) | `HooksAgent` | `before` 拦截改写 / `after` 脱敏审计 |
+| **扩展与形态** | [25. CLI 智能体](/agent-lab/studio.html#step25) | `CliAgent` | 终端 REPL + 沙箱 Shell 执行器 |
+| **扩展与形态** | [26. 定时工具](/agent-lab/studio.html#step26) | `ScheduleAgent` | 一次性 / 循环调度 + 事件日志落盘回看 |
 
 ## 配套专题与排坑手册
 

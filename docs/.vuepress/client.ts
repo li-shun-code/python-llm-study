@@ -13,6 +13,7 @@ const ContractAuditDemo = defineAsyncComponent(() => import("./components/Contra
 const DeepResearchDemo = defineAsyncComponent(() => import("./components/DeepResearchDemo.vue"));
 const PythonRunner = defineAsyncComponent(() => import("./components/PythonRunner.vue"));
 const ToyAgentStudio = defineAsyncComponent(() => import("./components/ToyAgentStudio.vue"));
+const EmbeddedAppFrame = defineAsyncComponent(() => import("./components/EmbeddedAppFrame.vue"));
 
 const LAST_ROUTE_KEY = "py_llm_study_last_route_v1";
 const PWA_BOOT_KEY = "py_llm_study_pwa_booted_v1";
@@ -35,6 +36,7 @@ export default defineClientConfig({
     app.component("DeepResearchDemo", DeepResearchDemo);
     app.component("PythonRunner", PythonRunner);
     app.component("ToyAgentStudio", ToyAgentStudio);
+    app.component("EmbeddedAppFrame", EmbeddedAppFrame);
 
     if (typeof window === "undefined") return;
 

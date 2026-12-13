@@ -1,5 +1,5 @@
 ---
-title: Python Agent 场景实验室 · 独立沉浸式工作台
+title: ToyAgent · 26 关场景实验室
 navbar: false
 sidebar: false
 breadcrumb: false
@@ -14,4 +14,4 @@ toc: false
 containerClass: toy-agent-standalone
 ---
 
-<ToyAgentStudio />
+<EmbeddedAppFrame src="/toy-agent/index.html" title="ToyAgent · 26 关场景实验室" />

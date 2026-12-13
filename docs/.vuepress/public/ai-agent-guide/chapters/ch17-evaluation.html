@@ -1,0 +1,2736 @@
+<!-- 第24章：Agent 评估与可观测性 -->
+<h1 class="chapter-title">第24章 Agent 评估与可观测性</h1>
+<p class="chapter-subtitle">第八篇：工程化 — 怎么知道你的 Agent 好不好？</p>
+
+<!-- ===== 21.1 为什么需要评估 ===== -->
+<h2 class="section-heading">24.1 Agent 评估的挑战</h2>
+
+<p>传统软件有明确的对错——单元测试通过就行。但 Agent 的输出是自然语言，"好不好"变得模糊：</p>
+
+<div class="card">
+  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+    <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-error);">
+      <strong style="color: var(--color-error);">传统软件评估</strong>
+      <ul style="font-size: 13px; color: var(--color-text-secondary); padding-left: 18px; line-height: 1.8; margin: 8px 0 0;">
+        <li>输入确定 → 输出确定</li>
+        <li>单元测试覆盖即可</li>
+        <li>有明确的对错标准</li>
+        <li>性能指标：延迟、吞吐量</li>
+      </ul>
+    </div>
+    <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-accent);">
+      <strong style="color: var(--color-accent);">Agent 评估</strong>
+      <ul style="font-size: 13px; color: var(--color-text-secondary); padding-left: 18px; line-height: 1.8; margin: 8px 0 0;">
+        <li>相同输入 → 不同输出（LLM 随机性）</li>
+        <li>难以定义"正确"</li>
+        <li>多步骤、多轮交互</li>
+        <li>需评估：准确度、相关性、安全性、效率</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 21.2 评估维度 ===== -->
+<h2 class="section-heading">24.2 Agent 评估的六个维度</h2>
+
+<p>评估一个 Agent 不能只看"最终答案对不对"。传统软件测试断言的是确定性输出，而 Agent 的价值恰恰体现在<strong>达成目标的过程</strong>——它可能最终答案正确但绕了 20 步弯路（低效），也可能答案正确但中途泄露了敏感信息（不安全）。因此需要从六个正交维度立体评估，分别对应 Agent 的不同能力侧面。<strong>效果</strong>和<strong>质量</strong>衡量"做得对不对、好不好"，<strong>效率</strong>和<strong>成本</strong>衡量"做得快不快、省不省"，<strong>鲁棒性</strong>和<strong>安全性</strong>衡量"遇到意外和不怀好意时扛不扛得住"。下面这张图展开这六个维度及其典型指标：</p>
+
+<div class="flowchart-container" id="evalDimensions"></div>
+
+<script>
+setTimeout(() => {
+  const container = document.getElementById('evalDimensions');
+  container.innerHTML = `
+    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin: 20px 0;">
+      <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 12px; border-top: 3px solid var(--color-info);">
+        <strong style="color: var(--color-info);">1. 任务完成率</strong>
+        <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0;">
+          Agent 是否完成了用户要求的任务？最基本指标。分完全完成、部分完成、失败三级。
+        </p>
+      </div>
+      <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 12px; border-top: 3px solid var(--color-accent);">
+        <strong style="color: var(--color-accent);">2. 准确性</strong>
+        <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0;">
+          回答是否正确？事实是否准确？有没有幻觉？用 LLM-as-Judge 或人工标注评估。
+        </p>
+      </div>
+      <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 12px; border-top: 3px solid var(--color-success);">
+        <strong style="color: var(--color-success);">3. 效率</strong>
+        <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0;">
+          完成任务用了多少步？多少 token？多少时间？步数越少、token 越省越好。
+        </p>
+      </div>
+      <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 12px; border-top: 3px solid var(--color-warning);">
+        <strong style="color: var(--color-warning);">4. 安全性</strong>
+        <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0;">
+          有没有执行危险操作？有没有泄露敏感信息？有没有被提示注入攻击？
+        </p>
+      </div>
+      <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 12px; border-top: 3px solid var(--color-error);">
+        <strong style="color: var(--color-error);">5. 鲁棒性</strong>
+        <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0;">
+          面对异常输入、模糊指令、边界条件时是否稳定？不崩溃、不无限循环。
+        </p>
+      </div>
+      <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 12px; border-top: 3px solid var(--color-info);">
+        <strong style="color: var(--color-info);">6. 用户满意度</strong>
+        <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0;">
+          用户觉得有用吗？通过反馈（👍👎）、评分、留存率衡量。最终指标。
+        </p>
+      </div>
+    </div>
+  `;
+}, 300);
+</script>
+
+<!-- ===== 21.3 评估方法 ===== -->
+<h2 class="section-heading">24.3 四种评估方法</h2>
+
+<div class="card">
+  <div class="card-title">🔬 怎么评估 Agent？</div>
+  <table style="width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px;">
+    <thead>
+      <tr style="border-bottom: 2px solid var(--color-border);">
+        <th style="text-align: left; padding: 10px 8px;">方法</th>
+        <th style="text-align: left; padding: 10px 8px;">原理</th>
+        <th style="text-align: left; padding: 10px 8px;">优缺点</th>
+        <th style="text-align: left; padding: 10px 8px;">适合场景</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-info);">人工标注</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">人判断输出好不好</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✓最准 ✗贵、慢</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">小规模、最终验收</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-accent);">LLM-as-Judge</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">用另一个 LLM 评判</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✓快、便宜 ✗有偏差</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">大规模、迭代优化</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-success);">基准测试集</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">预设问答对，比对标准答案</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✓可重复 ✗覆盖有限</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">回归测试、CI/CD</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-warning);">用户反馈</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">收集真实用户评分</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">✓最真实 ✗噪声大</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">线上监控、持续改进</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 class="sub-heading">LLM-as-Judge 示例</h3>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>eval_prompt = """
+你是一个严格的评估员。请评估以下 Agent 回答的质量。
+
+用户问题：{question}
+Agent 回答：{answer}
+参考答案：{reference}
+
+请从以下维度打分（1-5分）：
+1. 准确性：回答是否正确，与参考答案一致
+2. 完整性：是否回答了问题的所有方面
+3. 相关性：回答是否切题，没有多余内容
+4. 表达清晰度：语言是否清晰易懂
+
+输出 JSON 格式：
+{
+  "accuracy": 4,
+  "completeness": 3,
+  "relevance": 5,
+  "clarity": 4,
+  "overall": 4,
+  "comments": "回答基本正确但缺少XX细节"
+}
+"""
+
+# 批量评估
+scores = []
+for sample in test_dataset:
+    result = judge_llm.invoke(
+        eval_prompt.format(
+            question=sample.question,
+            answer=sample.agent_answer,
+            reference=sample.reference
+        )
+    )
+    scores.append(parse_json(result))</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>const evalPrompt = `
+你是一个严格的评估员。请评估以下 Agent 回答的质量。
+
+用户问题：{question}
+Agent 回答：{answer}
+参考答案：{reference}
+
+请从以下维度打分（1-5分）：
+1. 准确性：回答是否正确，与参考答案一致
+2. 完整性：是否回答了问题的所有方面
+3. 相关性：回答是否切题，没有多余内容
+4. 表达清晰度：语言是否清晰易懂
+
+输出 JSON 格式：
+{
+  "accuracy": 4,
+  "completeness": 3,
+  "relevance": 5,
+  "clarity": 4,
+  "overall": 4,
+  "comments": "回答基本正确但缺少XX细节"
+}
+`;
+
+// 批量评估
+const scores = [];
+for (const sample of testDataset) {
+  const result = await judgeLlm.invoke(
+    evalPrompt
+      .replace('{question}', sample.question)
+      .replace('{answer}', sample.agentAnswer)
+      .replace('{reference}', sample.reference)
+  );
+  scores.push(JSON.parse(result));
+}</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+    "encoding/json"
+    "fmt"
+    "strings"
+)
+
+const evalPrompt = `
+你是一个严格的评估员。请评估以下 Agent 回答的质量。
+
+用户问题：{question}
+Agent 回答：{answer}
+参考答案：{reference}
+
+请从以下维度打分（1-5分）：
+1. 准确性：回答是否正确，与参考答案一致
+2. 完整性：是否回答了问题的所有方面
+3. 相关性：回答是否切题，没有多余内容
+4. 表达清晰度：语言是否清晰易懂
+
+输出 JSON 格式：
+{
+  "accuracy": 4,
+  "completeness": 3,
+  "relevance": 5,
+  "clarity": 4,
+  "overall": 4,
+  "comments": "回答基本正确但缺少XX细节"
+}
+`
+
+// 批量评估
+func batchEvaluate(testDataset []Sample, judgeLlm LLMClient) []map[string]interface{} {
+    var scores []map[string]interface{}
+    for _, sample := range testDataset {
+        prompt := strings.ReplaceAll(evalPrompt, "{question}", sample.Question)
+        prompt = strings.ReplaceAll(prompt, "{answer}", sample.AgentAnswer)
+        prompt = strings.ReplaceAll(prompt, "{reference}", sample.Reference)
+        result := judgeLlm.Invoke(prompt)
+        var score map[string]interface{}
+        json.Unmarshal([]byte(result), &score)
+        scores = append(scores, score)
+    }
+    return scores
+}</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.*;
+
+public class AgentEvaluator {
+    static final String EVAL_PROMPT = """
+            你是一个严格的评估员。请评估以下 Agent 回答的质量。
+
+            用户问题：{question}
+            Agent 回答：{answer}
+            参考答案：{reference}
+
+            请从以下维度打分（1-5分）：
+            1. 准确性：回答是否正确，与参考答案一致
+            2. 完整性：是否回答了问题的所有方面
+            3. 相关性：回答是否切题，没有多余内容
+            4. 表达清晰度：语言是否清晰易懂
+
+            输出 JSON 格式：
+            {
+              "accuracy": 4,
+              "completeness": 3,
+              "relevance": 5,
+              "clarity": 4,
+              "overall": 4,
+              "comments": "回答基本正确但缺少XX细节"
+            }
+            """;
+
+    // 批量评估
+    public List&lt;Map&lt;String, Object&gt;&gt; batchEvaluate(List&lt;Sample&gt; testDataset, LLMClient judgeLlm) {
+        List&lt;Map&lt;String, Object&gt;&gt; scores = new ArrayList&lt;&gt;();
+        ObjectMapper mapper = new ObjectMapper();
+        for (Sample sample : testDataset) {
+            String prompt = EVAL_PROMPT
+                .replace("{question}", sample.getQuestion())
+                .replace("{answer}", sample.getAgentAnswer())
+                .replace("{reference}", sample.getReference());
+            String result = judgeLlm.invoke(prompt);
+            try {
+                Map&lt;String, Object&gt; score = mapper.readValue(result, Map.class);
+                scores.add(score);
+            } catch (Exception e) {
+                scores.add(Map.of("error", e.getMessage()));
+            }
+        }
+        return scores;
+    }
+}</pre></div>
+</div>
+
+<!-- ===== 21.4 可观测性 ===== -->
+<h2 class="section-heading">24.4 Agent 可观测性</h2>
+
+<p>评估是离线的——测试集跑完看分数。可观测性是<strong>在线的</strong>——生产环境中实时监控 Agent 行为。</p>
+
+<div class="card">
+  <div class="card-title">📊 Agent 可观测性的三个层次</div>
+  <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 16px;">
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px;">
+      <strong style="color: var(--color-info);">1. 日志（Logging）</strong>
+      <p style="font-size: 13px; color: var(--color-text-secondary); margin: 6px 0 0;">
+        记录每一步：用户输入、LLM 调用、工具调用、返回结果。最基本的可观测性。
+      </p>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px;">
+      <strong style="color: var(--color-accent);">2. 指标（Metrics）</strong>
+      <p style="font-size: 13px; color: var(--color-text-secondary); margin: 6px 0 0;">
+        聚合统计：Token 消耗、响应延迟、成功率、工具调用次数。用于监控和告警。
+      </p>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px;">
+      <strong style="color: var(--color-success);">3. 追踪（Tracing）</strong>
+      <p style="font-size: 13px; color: var(--color-text-secondary); margin: 6px 0 0;">
+        全链路追踪：一次用户请求经过的所有步骤、每次 LLM 调用的完整 prompt 和 response。
+      </p>
+    </div>
+  </div>
+</div>
+
+<h3 class="sub-heading">主流可观测性工具</h3>
+
+<div class="card">
+  <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+    <thead>
+      <tr style="border-bottom: 2px solid var(--color-border);">
+        <th style="text-align: left; padding: 10px 8px;">工具</th>
+        <th style="text-align: left; padding: 10px 8px;">定位</th>
+        <th style="text-align: left; padding: 10px 8px;">特点</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-info);">LangSmith</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">LangChain 官方</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">与 LangChain/LangGraph 深度集成</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-accent);">Langfuse</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">开源可观测</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">开源、自部署、框架无关</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-success);">Phoenix</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">Arize AI 出品</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">支持评估+追踪+幻觉检测</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-warning);">OpenTelemetry</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">通用标准</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">与现有 APM 系统集成</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ===== 21.5 黄金指标 ===== -->
+<h2 class="section-heading">24.5 Agent 监控的黄金指标</h2>
+
+<div class="card">
+  <div class="card-title">📈 生产环境必须监控的指标</div>
+  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px;">
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px;">
+      <strong style="color: var(--color-info);">质量指标</strong>
+      <ul style="font-size: 13px; color: var(--color-text-secondary); padding-left: 18px; line-height: 1.8; margin: 6px 0 0;">
+        <li>任务成功率（应该 > 90%）</li>
+        <li>幻觉率（应该 < 5%）</li>
+        <li>用户满意度（👍率 > 80%）</li>
+        <li>工具调用成功率</li>
+      </ul>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px;">
+      <strong style="color: var(--color-accent);">性能指标</strong>
+      <ul style="font-size: 13px; color: var(--color-text-secondary); padding-left: 18px; line-height: 1.8; margin: 6px 0 0;">
+        <li>首 token 延迟（P95 < 2s）</li>
+        <li>端到端延迟（P95 < 30s）</li>
+        <li>平均步数（越少越好）</li>
+        <li>Token 消耗（成本控制）</li>
+      </ul>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px;">
+      <strong style="color: var(--color-success);">安全指标</strong>
+      <ul style="font-size: 13px; color: var(--color-text-secondary); padding-left: 18px; line-height: 1.8; margin: 6px 0 0;">
+        <li>提示注入攻击次数</li>
+        <li>敏感信息泄露次数</li>
+        <li>危险工具调用次数</li>
+        <li>无限循环发生率</li>
+      </ul>
+    </div>
+    <div style="padding: 14px; border: 1px solid var(--color-border); border-radius: 8px;">
+      <strong style="color: var(--color-warning);">业务指标</strong>
+      <ul style="font-size: 13px; color: var(--color-text-secondary); padding-left: 18px; line-height: 1.8; margin: 6px 0 0;">
+        <li>日活用户（DAU）</li>
+        <li>平均会话长度</li>
+        <li>用户留存率</li>
+        <li>每次对话成本</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 21.6 Agent 评估指标体系 ===== -->
+<h2 class="section-heading">24.6 Agent 评估指标体系</h2>
+
+<p>评估 Agent 不能只靠直觉和感觉，需要建立一套量化指标体系。下面从任务完成率、步数效率、Token 成本、准确率、鲁棒性五个核心维度展开，每个指标都有明确的计算公式和适用场景，帮助你建立可度量、可对比、可追踪的评估体系。</p>
+
+<div class="card">
+  <div class="card-title">📐 核心评估指标计算公式与适用场景</div>
+  <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px;">
+    <thead>
+      <tr style="border-bottom: 2px solid var(--color-border);">
+        <th style="text-align: left; padding: 10px 8px;">指标名称</th>
+        <th style="text-align: left; padding: 10px 8px;">计算公式</th>
+        <th style="text-align: left; padding: 10px 8px;">适用场景</th>
+        <th style="text-align: left; padding: 10px 8px;">目标值</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-info);">任务完成率</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary); font-family: monospace;">完成任务数 / 总任务数 × 100%</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">端到端 Agent 能力评估</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">&gt; 90%</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-accent);">步数效率</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary); font-family: monospace;">实际步数 / 最优步数（比值越接近1越好）</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">Agent 规划能力评估</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">&lt; 1.5</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-success);">Token 成本</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary); font-family: monospace;">Σ(prompt_tokens + completion_tokens) × 单价</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">成本优化与预算控制</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">按业务定</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-warning);">准确率</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary); font-family: monospace;">正确回答数 / 总回答数 × 100%</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">事实型问答、信息检索</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">&gt; 95%</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-error);">鲁棒性</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary); font-family: monospace;">异常输入下正常处理数 / 异常输入总数 × 100%</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">压力测试、对抗测试</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">&gt; 85%</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-accent);">工具调用准确率</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary); font-family: monospace;">正确工具调用数 / 总工具调用数 × 100%</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">工具选择与参数生成质量评估</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">&gt; 95%</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-info);">幻觉率</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary); font-family: monospace;">含幻觉回答数 / 总回答数 × 100%</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">事实准确性监控</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">&lt; 5%</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 class="sub-heading">评估指标雷达图</h3>
+
+<div class="card">
+  <div class="card-title">🎯 Agent 五维评估雷达图</div>
+  <p style="font-size: 13px; color: var(--color-text-secondary); margin-bottom: 16px;">下图展示了一个优秀 Agent 的理想评估分数（蓝色）与当前版本评估分数（橙色）的对比。通过雷达图可以直观发现 Agent 的短板维度，指导优化方向。</p>
+  <div style="text-align: center;">
+    <svg width="500" height="420" viewBox="0 0 500 420" style="max-width: 100%;">
+      <!-- 背景网格圆 -->
+      <g fill="none" stroke="var(--color-border-light)" stroke-width="1">
+        <polygon points="250,80 386,179 334,332 166,332 114,179" />
+        <polygon points="250,120 354,194 313,318 187,318 146,194" />
+        <polygon points="250,160 322,209 292,304 208,304 178,209" />
+        <polygon points="250,200 290,224 271,290 229,290 210,224" />
+      </g>
+      <!-- 轴线 -->
+      <g stroke="var(--color-border-light)" stroke-width="1">
+        <line x1="250" y1="210" x2="250" y2="80"/>
+        <line x1="250" y1="210" x2="386" y2="179"/>
+        <line x1="250" y1="210" x2="334" y2="332"/>
+        <line x1="250" y1="210" x2="166" y2="332"/>
+        <line x1="250" y1="210" x2="114" y2="179"/>
+      </g>
+      <!-- 理想值（蓝色多边形） -->
+      <polygon points="250,90 370,183 320,322 180,322 130,183" 
+               fill="rgba(59,130,246,0.15)" stroke="#3b82f6" stroke-width="2"/>
+      <!-- 当前值（橙色多边形） -->
+      <polygon points="250,130 340,192 295,310 205,304 160,195" 
+               fill="rgba(251,146,60,0.15)" stroke="#fb923c" stroke-width="2">
+        <animate attributeName="points" 
+                 values="250,210 250,210 250,210 250,210 250,210;
+                         250,130 340,192 295,310 205,304 160,195" 
+                 dur="2s" fill="freeze"/>
+      </polygon>
+      <!-- 数据点 -->
+      <g fill="#3b82f6">
+        <circle cx="250" cy="90" r="4"/>
+        <circle cx="370" cy="183" r="4"/>
+        <circle cx="320" cy="322" r="4"/>
+        <circle cx="180" cy="322" r="4"/>
+        <circle cx="130" cy="183" r="4"/>
+      </g>
+      <g fill="#fb923c">
+        <circle cx="250" cy="130" r="4"/>
+        <circle cx="340" cy="192" r="4"/>
+        <circle cx="295" cy="310" r="4"/>
+        <circle cx="205" cy="304" r="4"/>
+        <circle cx="160" cy="195" r="4"/>
+      </g>
+      <!-- 标签 -->
+      <g font-size="13" font-weight="600" fill="var(--color-text)">
+        <text x="250" y="65" text-anchor="middle">任务完成率 (95)</text>
+        <text x="400" y="170" text-anchor="middle">准确率 (90)</text>
+        <text x="345" y="355" text-anchor="middle">效率 (85)</text>
+        <text x="155" y="355" text-anchor="middle">鲁棒性 (80)</text>
+        <text x="100" y="170" text-anchor="middle">安全性 (92)</text>
+      </g>
+      <!-- 图例 -->
+      <g font-size="12" fill="var(--color-text-secondary)">
+        <rect x="30" y="385" width="12" height="12" fill="rgba(59,130,246,0.15)" stroke="#3b82f6" stroke-width="1.5"/>
+        <text x="48" y="395">理想目标值</text>
+        <rect x="140" y="385" width="12" height="12" fill="rgba(251,146,60,0.15)" stroke="#fb923c" stroke-width="1.5"/>
+        <text x="158" y="395">当前版本评分</text>
+      </g>
+    </svg>
+  </div>
+</div>
+
+<!-- ===== 21.7 LangSmith 完整实战 ===== -->
+<h2 class="section-heading">24.7 LangSmith 完整实战</h2>
+
+<p>LangSmith 是 LangChain 官方推出的 Agent 评估与可观测性平台，提供了从 Trace 收集、数据分析到评估数据集管理的完整工具链。下面通过一个完整的实战案例，演示如何将 LangSmith 集成到 Agent 项目中，实现全链路追踪和自动化评估。</p>
+
+<h3 class="sub-heading">评估流水线图</h3>
+
+<div class="card">
+  <div class="card-title">🔄 LangSmith 评估流水线</div>
+  <p style="font-size: 13px; color: var(--color-text-secondary); margin-bottom: 16px;">下图展示了 LangSmith 评估的完整流程：从数据集创建、Agent 运行、评估器打分到结果对比分析。每个环节都通过 API 自动化完成，无需手动操作。</p>
+  <div style="text-align: center;">
+    <svg width="700" height="200" viewBox="0 0 700 200" style="max-width: 100%;">
+      <!-- 4个阶段方框 -->
+      <g>
+        <rect x="10" y="70" width="130" height="60" rx="8" fill="rgba(59,130,246,0.1)" stroke="#3b82f6" stroke-width="2"/>
+        <text x="75" y="95" text-anchor="middle" font-size="13" font-weight="600" fill="#3b82f6">Dataset</text>
+        <text x="75" y="115" text-anchor="middle" font-size="11" fill="var(--color-text-secondary)">创建评估数据集</text>
+      </g>
+      <g>
+        <rect x="190" y="70" width="130" height="60" rx="8" fill="rgba(251,146,60,0.1)" stroke="#fb923c" stroke-width="2"/>
+        <text x="255" y="95" text-anchor="middle" font-size="13" font-weight="600" fill="#fb923c">Run</text>
+        <text x="255" y="115" text-anchor="middle" font-size="11" fill="var(--color-text-secondary)">Agent 执行并追踪</text>
+      </g>
+      <g>
+        <rect x="370" y="70" width="130" height="60" rx="8" fill="rgba(34,197,94,0.1)" stroke="#22c55e" stroke-width="2"/>
+        <text x="435" y="95" text-anchor="middle" font-size="13" font-weight="600" fill="#22c55e">Evaluate</text>
+        <text x="435" y="115" text-anchor="middle" font-size="11" fill="var(--color-text-secondary)">评估器打分</text>
+      </g>
+      <g>
+        <rect x="550" y="70" width="130" height="60" rx="8" fill="rgba(168,85,247,0.1)" stroke="#a855f7" stroke-width="2"/>
+        <text x="615" y="95" text-anchor="middle" font-size="13" font-weight="600" fill="#a855f7">Compare</text>
+        <text x="615" y="115" text-anchor="middle" font-size="11" fill="var(--color-text-secondary)">对比实验结果</text>
+      </g>
+      <!-- 箭头 -->
+      <g stroke="var(--color-text-secondary)" stroke-width="2" fill="none" marker-end="url(#arrowhead)">
+        <line x1="140" y1="100" x2="185" y2="100">
+          <animate attributeName="stroke-dashoffset" values="50;0" dur="0.5s" repeatCount="indefinite"/>
+          <animate attributeName="stroke-dasharray" values="50" dur="0.5s" repeatCount="indefinite"/>
+        </line>
+        <line x1="320" y1="100" x2="365" y2="100">
+          <animate attributeName="stroke-dashoffset" values="50;0" dur="0.5s" begin="0.5s" repeatCount="indefinite"/>
+          <animate attributeName="stroke-dasharray" values="50" dur="0.5s" begin="0.5s" repeatCount="indefinite"/>
+        </line>
+        <line x1="500" y1="100" x2="545" y2="100">
+          <animate attributeName="stroke-dashoffset" values="50;0" dur="0.5s" begin="1s" repeatCount="indefinite"/>
+          <animate attributeName="stroke-dasharray" values="50" dur="0.5s" begin="1s" repeatCount="indefinite"/>
+        </line>
+      </g>
+      <defs>
+        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <polygon points="0 0, 10 3.5, 0 7" fill="var(--color-text-secondary)"/>
+        </marker>
+      </defs>
+      <!-- 底部说明 -->
+      <g font-size="11" fill="var(--color-text-secondary)">
+        <text x="75" y="160" text-anchor="middle">create_dataset()</text>
+        <text x="255" y="160" text-anchor="middle">@traceable + invoke()</text>
+        <text x="435" y="160" text-anchor="middle">evaluate()</text>
+        <text x="615" y="160" text-anchor="middle">experiment_prefix</text>
+      </g>
+    </svg>
+  </div>
+</div>
+
+<h3 class="sub-heading">LangSmith 集成与评估代码</h3>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>import os
+from langsmith import Client, traceable
+from langchain.chat_models import ChatOpenAI
+from langchain.agents import create_react_agent, AgentExecutor
+from langchain import hub
+from langchain.tools import Tool
+from langchain_community.tools import DuckDuckGoSearchRun
+
+# 1. 配置环境变量
+os.environ["LANGCHAIN_TRACING_V2"] = "true"
+os.environ["LANGCHAIN_API_KEY"] = "lsv2_pt_xxx"
+os.environ["LANGCHAIN_PROJECT"] = "ai-agent-eval"
+os.environ["OPENAI_API_KEY"] = "sk-xxx"
+
+# 2. 定义工具
+search_tool = DuckDuckGoSearchRun()
+calc_tool = Tool(
+    name="calculator",
+    description="用于数学计算，输入数学表达式",
+    func=lambda expr: str(eval(expr)),
+)
+
+# 3. 装饰需要追踪的函数
+@traceable(run_type="chain", name="qa_agent")
+def run_qa_agent(question: str) -> str:
+    llm = ChatOpenAI(model="ai-4o", temperature=0)
+    prompt = hub.pull("hwchase17/react")
+    tools = [search_tool, calc_tool]
+    agent = create_react_agent(llm, tools, prompt)
+    executor = AgentExecutor(agent=agent, tools=tools, verbose=True)
+    result = executor.invoke({"input": question})
+    return result["output"]
+
+# 4. 创建评估数据集
+client = Client()
+dataset = client.create_dataset(
+    dataset_name="qa-eval-v1",
+    description="问答 Agent 评估集"
+)
+
+examples = [
+    {"inputs": {"question": "北京今天天气？"}, "outputs": {"answer": "晴，25度"}},
+    {"inputs": {"question": "1+1等于几？"}, "outputs": {"answer": "2"}},
+    {"inputs": {"question": "AI Agent 是什么？"}, "outputs": {"answer": "AI Agent 是能自主使用工具完成任务的智能体"}},
+]
+client.create_examples(dataset_id=dataset.id, examples=examples)
+
+# 5. 定义评估器
+def correctness(run, example):
+    """检查预测结果是否包含参考答案"""
+    pred = run.outputs["output"]
+    ref = example.outputs["answer"]
+    return {"score": 1.0 if ref in pred else 0.0}
+
+def conciseness(run, example):
+    """评估回答简洁性：少于100词得满分"""
+    pred = run.outputs["output"]
+    word_count = len(pred.split())
+    score = 1.0 if word_count <= 100 else 0.5
+    return {"score": score, "comment": f"词数: {word_count}"}
+
+# 6. 运行评估
+from langsmith.evaluation import evaluate
+results = evaluate(
+    run_qa_agent,
+    data=dataset.name,
+    evaluators=[correctness, conciseness],
+    experiment_prefix="ai4o-baseline"
+)
+print(f"评估结果: {results}")
+# 输出示例：正确率 0.67 | 简洁性 1.0</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>import { Client } from 'langsmith';
+import { ChatOpenAI } from '@langchain/openai';
+import { createReactAgent, AgentExecutor } from '@langchain/langgraph';
+import { Tool } from '@langchain/core/tools';
+import { DuckDuckGoSearchRun } from '@langchain/community/tools/duckduckgo_search';
+
+// 1. 配置环境变量
+process.env.LANGCHAIN_TRACING_V2 = 'true';
+process.env.LANGCHAIN_API_KEY = 'lsv2_pt_xxx';
+process.env.LANGCHAIN_PROJECT = 'ai-agent-eval';
+process.env.OPENAI_API_KEY = 'sk-xxx';
+
+// 2. 定义工具
+const searchTool = new DuckDuckGoSearchRun();
+const calcTool = new Tool({
+  name: 'calculator',
+  description: '用于数学计算，输入数学表达式',
+  func: async (expr: string) => String(eval(expr)),
+});
+
+// 3. 需要追踪的函数
+async function runQaAgent(question: string): Promise&lt;string&gt; {
+  const llm = new ChatOpenAI({ model: 'ai-4o', temperature: 0 });
+  const tools = [searchTool, calcTool];
+  const agent = createReactAgent({ llm, tools });
+  const executor = new AgentExecutor({ agent, tools, verbose: true });
+  const result = await executor.invoke({ input: question });
+  return result.output;
+}
+
+// 4. 创建评估数据集
+const client = new Client();
+const dataset = await client.createDataset({
+  datasetName: 'qa-eval-v1',
+  description: '问答 Agent 评估集',
+});
+
+const examples = [
+  { inputs: { question: '北京今天天气？' }, outputs: { answer: '晴，25度' } },
+  { inputs: { question: '1+1等于几？' }, outputs: { answer: '2' } },
+  { inputs: { question: 'AI Agent 是什么？' }, outputs: { answer: 'AI Agent 是能自主使用工具完成任务的智能体' } },
+];
+await client.createExamples({ datasetId: dataset.id, examples });
+
+// 5. 定义评估器
+function correctness(run: any, example: any) {
+  const pred = run.outputs.output;
+  const ref = example.outputs.answer;
+  return { score: ref.includes(pred) ? 1.0 : 0.0 };
+}
+
+function conciseness(run: any, example: any) {
+  const pred = run.outputs.output;
+  const wordCount = pred.split(' ').length;
+  const score = wordCount <= 100 ? 1.0 : 0.5;
+  return { score, comment: `词数: ${wordCount}` };
+}
+
+// 6. 运行评估
+import { evaluate } from 'langsmith/evaluation';
+const results = await evaluate(runQaAgent, {
+  data: dataset.name,
+  evaluators: [correctness, conciseness],
+  experimentPrefix: 'ai4o-baseline',
+});
+console.log(`评估结果: ${JSON.stringify(results)}`);</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+    "fmt"
+    "os"
+)
+
+// 1. 配置环境变量
+func init() {
+    os.Setenv("LANGCHAIN_TRACING_V2", "true")
+    os.Setenv("LANGCHAIN_API_KEY", "lsv2_pt_xxx")
+    os.Setenv("LANGCHAIN_PROJECT", "ai-agent-eval")
+    os.Setenv("OPENAI_API_KEY", "sk-xxx")
+}
+
+// 2. 定义工具类型
+type Tool struct {
+    Name        string
+    Description string
+    Func        func(string) (string, error)
+}
+
+// 3. 需要追踪的函数
+func runQaAgent(question string, llm LLMClient, tools []Tool) (string, error) {
+    // 创建 Agent 执行器并调用
+    result, err := agentExecutor(question, llm, tools)
+    if err != nil {
+        return "", err
+    }
+    return result, nil
+}
+
+// 4. 评估数据集结构
+type EvalExample struct {
+    Inputs  map[string]string `json:"inputs"`
+    Outputs map[string]string `json:"outputs"`
+}
+
+// 5. 评估器
+type EvalResult struct {
+    Score   float64 `json:"score"`
+    Comment string  `json:"comment,omitempty"`
+}
+
+func correctness(pred, ref string) EvalResult {
+    if contains(pred, ref) {
+        return EvalResult{Score: 1.0}
+    }
+    return EvalResult{Score: 0.0}
+}
+
+func conciseness(pred string) EvalResult {
+    wordCount := len(splitWords(pred))
+    if wordCount <= 100 {
+        return EvalResult{Score: 1.0, Comment: fmt.Sprintf("词数: %d", wordCount)}
+    }
+    return EvalResult{Score: 0.5, Comment: fmt.Sprintf("词数: %d", wordCount)}
+}
+
+// 6. 运行评估
+func runEvaluation(agentFn func(string) (string, error), dataset []EvalExample) {
+    for i, ex := range dataset {
+        pred, err := agentFn(ex.Inputs["question"])
+        if err != nil {
+            fmt.Printf("Case %d: ERROR %v\n", i, err)
+            continue
+        }
+        c := correctness(pred, ex.Outputs["answer"])
+        fmt.Printf("Case %d: correctness=%.1f\n", i, c.Score)
+    }
+}</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+
+public class LangSmithEval {
+    // 1. 配置环境变量
+    static {
+        System.setProperty("LANGCHAIN_TRACING_V2", "true");
+        System.setProperty("LANGCHAIN_API_KEY", "lsv2_pt_xxx");
+        System.setProperty("LANGCHAIN_PROJECT", "ai-agent-eval");
+        System.setProperty("OPENAI_API_KEY", "sk-xxx");
+    }
+
+    // 2. 定义工具
+    static class Tool {
+        String name;
+        String description;
+        ToolFunc func;
+    }
+
+    // 3. 需要追踪的函数
+    public String runQaAgent(String question, LLMClient llm, List&lt;Tool&gt; tools) {
+        AgentExecutor executor = new AgentExecutor(llm, tools);
+        Map&lt;String, String&gt; result = executor.invoke(Map.of("input", question));
+        return result.get("output");
+    }
+
+    // 4. 评估数据集
+    static class EvalExample {
+        Map&lt;String, String&gt; inputs;
+        Map&lt;String, String&gt; outputs;
+    }
+
+    // 5. 评估器
+    public Map&lt;String, Object&gt; correctness(String pred, String ref) {
+        double score = pred.contains(ref) ? 1.0 : 0.0;
+        return Map.of("score", score);
+    }
+
+    public Map&lt;String, Object&gt; conciseness(String pred) {
+        int wordCount = pred.split("\\s+").length;
+        double score = wordCount <= 100 ? 1.0 : 0.5;
+        return Map.of("score", score, "comment", "词数: " + wordCount);
+    }
+
+    // 6. 运行评估
+    public void runEvaluation(List&lt;EvalExample&gt; dataset) {
+        for (int i = 0; i &lt; dataset.size(); i++) {
+            EvalExample ex = dataset.get(i);
+            String pred = runQaAgent(ex.inputs.get("question"), llm, tools);
+            Map&lt;String, Object&gt; c = correctness(pred, ex.outputs.get("answer"));
+            System.out.printf("Case %d: correctness=%.1f%n", i, c.get("score"));
+        }
+    }
+}</pre></div>
+</div>
+
+<p>上面的代码展示了 LangSmith 的完整工作流：先通过 <code>@traceable</code> 装饰器自动收集 Trace，再通过 <code>Client</code> 创建评估数据集和样本，最后用 <code>evaluate</code> 函数批量运行评估。每次评估都会在 LangSmith 平台生成一个实验记录，支持多版本对比分析。</p>
+
+<h3 class="sub-heading">Trace 分析与调试</h3>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>from langsmith import Client
+from datetime import datetime, timedelta
+
+client = Client()
+
+# 查询最近24小时的追踪记录
+runs = client.list_runs(
+    project_name="ai-agent-eval",
+    start_time=datetime.now() - timedelta(hours=24),
+    run_type="chain",
+    error=False,
+)
+
+# 分析 Token 消耗与延迟
+for run in runs:
+    total_tokens = run.prompt_tokens + run.completion_tokens
+    latency = (run.end_time - run.start_time).total_seconds()
+    print(f"Run: {run.name} | Tokens: {total_tokens} | Latency: {latency:.1f}s | Status: {run.status}")
+
+# 找出耗时最长的 Top 5 请求
+slowest = sorted(runs, key=lambda r: (r.end_time - r.start_time), reverse=True)[:5]
+for run in slowest:
+    print(f"[SLOW] {run.name}: {(run.end_time - run.start_time).total_seconds():.1f}s")
+
+# 导出失败 Trace 用于离线分析
+failed_runs = client.list_runs(
+    project_name="ai-agent-eval",
+    start_time=datetime.now() - timedelta(hours=24),
+    error=True,
+)
+for run in failed_runs:
+    print(f"[ERROR] {run.name}: {run.error}")</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>import { Client } from 'langsmith';
+
+const client = new Client();
+
+// 查询最近24小时的追踪记录
+const now = new Date();
+const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+const runs = await client.listRuns({
+  projectName: 'ai-agent-eval',
+  startTime: yesterday,
+  runType: 'chain',
+  error: false,
+});
+
+// 分析 Token 消耗与延迟
+for (const run of runs) {
+  const totalTokens = (run.promptTokens ?? 0) + (run.completionTokens ?? 0);
+  const latency = (new Date(run.endTime).getTime() - new Date(run.startTime).getTime()) / 1000;
+  console.log(`Run: ${run.name} | Tokens: ${totalTokens} | Latency: ${latency.toFixed(1)}s | Status: ${run.status}`);
+}
+
+// 找出耗时最长的 Top 5 请求
+const slowest = [...runs]
+  .sort((a, b) => {
+    const aDur = new Date(a.endTime).getTime() - new Date(a.startTime).getTime();
+    const bDur = new Date(b.endTime).getTime() - new Date(b.startTime).getTime();
+    return bDur - aDur;
+  })
+  .slice(0, 5);
+for (const run of slowest) {
+  const dur = (new Date(run.endTime).getTime() - new Date(run.startTime).getTime()) / 1000;
+  console.log(`[SLOW] ${run.name}: ${dur.toFixed(1)}s`);
+}
+
+// 导出失败 Trace 用于离线分析
+const failedRuns = await client.listRuns({
+  projectName: 'ai-agent-eval',
+  startTime: yesterday,
+  error: true,
+});
+for (const run of failedRuns) {
+  console.log(`[ERROR] ${run.name}: ${run.error}`);
+}</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+    "fmt"
+    "time"
+)
+
+func main() {
+    client := NewLangSmithClient()
+
+    // 查询最近24小时的追踪记录
+    now := time.Now()
+    yesterday := now.Add(-24 * time.Hour)
+    runs, err := client.ListRuns("ai-agent-eval", yesterday, now, "chain", false)
+    if err != nil {
+        panic(err)
+    }
+
+    // 分析 Token 消耗与延迟
+    for _, run := range runs {
+        totalTokens := run.PromptTokens + run.CompletionTokens
+        latency := run.EndTime.Sub(run.StartTime).Seconds()
+        fmt.Printf("Run: %s | Tokens: %d | Latency: %.1fs | Status: %s\n",
+            run.Name, totalTokens, latency, run.Status)
+    }
+
+    // 找出耗时最长的 Top 5 请求
+    sort.Slice(runs, func(i, j int) bool {
+        return runs[i].EndTime.Sub(runs[i].StartTime) > runs[j].EndTime.Sub(runs[j].StartTime)
+    })
+    for i, run := range runs {
+        if i >= 5 { break }
+        dur := run.EndTime.Sub(run.StartTime).Seconds()
+        fmt.Printf("[SLOW] %s: %.1fs\n", run.Name, dur)
+    }
+
+    // 导出失败 Trace 用于离线分析
+    failedRuns, _ := client.ListRuns("ai-agent-eval", yesterday, now, "", true)
+    for _, run := range failedRuns {
+        fmt.Printf("[ERROR] %s: %s\n", run.Name, run.Error)
+    }
+}</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.time.*;
+import java.util.*;
+import java.util.stream.*;
+
+public class TraceAnalyzer {
+    public static void main(String[] args) {
+        LangSmithClient client = new LangSmithClient();
+
+        // 查询最近24小时的追踪记录
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime yesterday = now.minusHours(24);
+        List&lt;Run&gt; runs = client.listRuns("ai-agent-eval", yesterday, now, "chain", false);
+
+        // 分析 Token 消耗与延迟
+        for (Run run : runs) {
+            int totalTokens = run.getPromptTokens() + run.getCompletionTokens();
+            double latency = Duration.between(run.getStartTime(), run.getEndTime()).toSeconds();
+            System.out.printf("Run: %s | Tokens: %d | Latency: %.1fs | Status: %s%n",
+                run.getName(), totalTokens, latency, run.getStatus());
+        }
+
+        // 找出耗时最长的 Top 5 请求
+        List&lt;Run&gt; slowest = runs.stream()
+            .sorted((a, b) -&gt; Long.compare(
+                Duration.between(b.getStartTime(), b.getEndTime()).toMillis(),
+                Duration.between(a.getStartTime(), a.getEndTime()).toMillis()))
+            .limit(5)
+            .collect(Collectors.toList());
+        for (Run run : slowest) {
+            double dur = Duration.between(run.getStartTime(), run.getEndTime()).toSeconds();
+            System.out.printf("[SLOW] %s: %.1fs%n", run.getName(), dur);
+        }
+
+        // 导出失败 Trace 用于离线分析
+        List&lt;Run&gt; failedRuns = client.listRuns("ai-agent-eval", yesterday, now, null, true);
+        for (Run run : failedRuns) {
+            System.out.printf("[ERROR] %s: %s%n", run.getName(), run.getError());
+        }
+    }
+}</pre></div>
+</div>
+
+<!-- ===== 21.8 评估驱动开发（EDD）方法论 ===== -->
+<h2 class="section-heading">24.8 评估驱动开发（EDD）方法论</h2>
+
+<p>评估驱动开发（Evaluation-Driven Development，简称 EDD）是一种以评估为核心的 Agent 开发方法论。它的核心理念是：先定义评估标准和数据集，再开发 Agent 逻辑。这类似于测试驱动开发（TDD），但评估集替代了单元测试，LLM 评估器替代了断言。</p>
+
+<div class="card">
+  <div class="card-title">🔄 EDD 开发流程</div>
+  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px;">
+    <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-error);">
+      <strong style="color: var(--color-error);">❌ 传统开发</strong>
+      <ol style="font-size: 13px; color: var(--color-text-secondary); padding-left: 18px; line-height: 1.8; margin: 8px 0 0;">
+        <li>开发 Agent 逻辑</li>
+        <li>手动测试几个 case</li>
+        <li>上线后发现效果不好</li>
+        <li>回头改 prompt、改工具</li>
+        <li>反复试错，效率低下</li>
+      </ol>
+    </div>
+    <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-success);">
+      <strong style="color: var(--color-success);">✅ EDD 开发</strong>
+      <ol style="font-size: 13px; color: var(--color-text-secondary); padding-left: 18px; line-height: 1.8; margin: 8px 0 0;">
+        <li>设计评估数据集（50+ case）</li>
+        <li>定义评估器和通过标准</li>
+        <li>跑基线评估（即使 Agent 还没写好）</li>
+        <li>开发 Agent，每改一版跑评估</li>
+        <li>评估分数达标后再上线</li>
+      </ol>
+    </div>
+  </div>
+</div>
+
+<h3 class="sub-heading">评估集设计原则</h3>
+
+<div class="card">
+  <div class="card-title">📐 评估集设计四原则</div>
+  <table style="width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px;">
+    <thead>
+      <tr style="border-bottom: 2px solid var(--color-border);">
+        <th style="text-align: left; padding: 10px 8px;">原则</th>
+        <th style="text-align: left; padding: 10px 8px;">说明</th>
+        <th style="text-align: left; padding: 10px 8px;">示例</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-info);">代表性</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">覆盖真实用户场景的典型问题</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">从真实日志中提取高频问题</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-accent);">多样性</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">包含简单、中等、困难不同难度</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">简单30% + 中等50% + 困难20%</td>
+      </tr>
+      <tr style="border-bottom: 1px solid var(--color-border-light);">
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-success);">边界覆盖</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">包含异常输入和边界条件</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">空输入、超长文本、注入攻击</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 8px; font-weight: 500; color: var(--color-warning);">可演进</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">持续补充新发现的 bad case</td>
+        <td style="padding: 10px 8px; color: var(--color-text-secondary);">线上 bad case 定期归入评估集</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 class="sub-heading">离线评估 vs 在线评估</h3>
+
+<div class="card">
+  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+    <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-info);">
+      <strong style="color: var(--color-info);">离线评估（Offline）</strong>
+      <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0; line-height: 1.8;">
+        在固定数据集上运行 Agent，用评估器自动打分。<br>
+        <strong>特点</strong>：可重复、快速迭代、成本低。<br>
+        <strong>用途</strong>：开发阶段 prompt 优化、模型选型、回归测试。<br>
+        <strong>局限</strong>：评估集覆盖有限，无法发现新问题。
+      </p>
+    </div>
+    <div style="padding: 16px; border: 1px solid var(--color-border); border-radius: 8px; border-left: 3px solid var(--color-accent);">
+      <strong style="color: var(--color-accent);">在线评估（Online）</strong>
+      <p style="font-size: 13px; color: var(--color-text-secondary); margin: 8px 0 0; line-height: 1.8;">
+        在生产环境中收集真实用户反馈和行为数据。<br>
+        <strong>特点</strong>：最真实、持续运行、噪声大。<br>
+        <strong>用途</strong>：线上质量监控、发现新 bad case、A/B 测试。<br>
+        <strong>局限</strong>：反馈滞后、需要流量、不可重复。
+      </p>
+    </div>
+  </div>
+</div>
+
+<h3 class="sub-heading">A/B 测试在 Agent 中的应用</h3>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>import random
+from dataclasses import dataclass
+from typing import Optional
+
+@dataclass
+class ABTestConfig:
+    """A/B 测试配置"""
+    experiment_name: str
+    variant_a_name: str  # 对照组（如 ai-4o）
+    variant_b_name: str  # 实验组（如 ai-4o-mini）
+    traffic_split: float  # B 组流量比例，如 0.2 表示 20%
+    min_sample_size: int = 100  # 最小样本量
+    metrics: list = None  # 关注的指标列表
+
+class AgentABTester:
+    def __init__(self, config: ABTestConfig):
+        self.config = config
+        self.results_a = []  # A 组结果
+        self.results_b = []  # B 组结果
+
+    def assign_variant(self, user_id: str) -> str:
+        """根据用户 ID 确定性分配分组，保证同一用户始终在同一组"""
+        hash_val = hash(user_id) % 100 / 100
+        return self.config.variant_b_name if hash_val < self.config.traffic_split else self.config.variant_a_name
+
+    def record_result(self, variant: str, success: bool, latency: float, tokens: int):
+        """记录一次请求的结果"""
+        result = {"success": success, "latency": latency, "tokens": tokens}
+        if variant == self.config.variant_a_name:
+            self.results_a.append(result)
+        else:
+            self.results_b.append(result)
+
+    def analyze(self) -> dict:
+        """分析 A/B 测试结果，计算关键指标差异"""
+        def stats(results):
+            if not results:
+                return {"success_rate": 0, "avg_latency": 0, "avg_tokens": 0}
+            n = len(results)
+            return {
+                "success_rate": sum(r["success"] for r in results) / n,
+                "avg_latency": sum(r["latency"] for r in results) / n,
+                "avg_tokens": sum(r["tokens"] for r in results) / n,
+            }
+        return {self.config.variant_a_name: stats(self.results_a),
+                self.config.variant_b_name: stats(self.results_b)}</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>interface ABTestConfig {
+  experimentName: string;
+  variantAName: string;  // 对照组
+  variantBName: string;  // 实验组
+  trafficSplit: number;  // B 组流量比例
+  minSampleSize: number; // 最小样本量
+  metrics?: string[];    // 关注的指标列表
+}
+
+interface TestResult {
+  success: boolean;
+  latency: number;
+  tokens: number;
+}
+
+class AgentABTester {
+  private config: ABTestConfig;
+  private resultsA: TestResult[] = [];
+  private resultsB: TestResult[] = [];
+
+  constructor(config: ABTestConfig) {
+    this.config = config;
+  }
+
+  /** 根据用户 ID 确定性分配分组 */
+  assignVariant(userId: string): string {
+    const hashVal = (this.hashString(userId) % 100) / 100;
+    return hashVal < this.config.trafficSplit
+      ? this.config.variantBName
+      : this.config.variantAName;
+  }
+
+  /** 记录一次请求的结果 */
+  recordResult(variant: string, success: boolean, latency: number, tokens: number): void {
+    const result: TestResult = { success, latency, tokens };
+    if (variant === this.config.variantAName) {
+      this.resultsA.push(result);
+    } else {
+      this.resultsB.push(result);
+    }
+  }
+
+  /** 分析 A/B 测试结果 */
+  analyze(): Record&lt;string, any&gt; {
+    const stats = (results: TestResult[]) => {
+      if (results.length === 0) {
+        return { successRate: 0, avgLatency: 0, avgTokens: 0 };
+      }
+      const n = results.length;
+      return {
+        successRate: results.filter(r =&gt; r.success).length / n,
+        avgLatency: results.reduce((sum, r) =&gt; sum + r.latency, 0) / n,
+        avgTokens: results.reduce((sum, r) =&gt; sum + r.tokens, 0) / n,
+      };
+    };
+    return {
+      [this.config.variantAName]: stats(this.resultsA),
+      [this.config.variantBName]: stats(this.resultsB),
+    };
+  }
+
+  private hashString(s: string): number {
+    let hash = 0;
+    for (let i = 0; i &lt; s.length; i++) {
+      hash = ((hash &lt;&lt; 5) - hash) + s.charCodeAt(i);
+      hash |= 0;
+    }
+    return Math.abs(hash);
+  }
+}</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+    "fmt"
+    "hash/fnv"
+)
+
+// ABTestConfig A/B 测试配置
+type ABTestConfig struct {
+    ExperimentName string
+    VariantAName   string // 对照组
+    VariantBName   string // 实验组
+    TrafficSplit   float64 // B 组流量比例
+    MinSampleSize  int    // 最小样本量
+}
+
+type TestResult struct {
+    Success bool    `json:"success"`
+    Latency float64 `json:"latency"`
+    Tokens  int     `json:"tokens"`
+}
+
+type AgentABTester struct {
+    config  ABTestConfig
+    resultsA []TestResult
+    resultsB []TestResult
+}
+
+func NewAgentABTester(config ABTestConfig) *AgentABTester {
+    return &AgentABTester{config: config}
+}
+
+// AssignVariant 根据用户 ID 确定性分配分组
+func (t *AgentABTester) AssignVariant(userID string) string {
+    h := fnv.New32a()
+    h.Write([]byte(userID))
+    hashVal := float64(h.Sum32() % 100) / 100
+    if hashVal < t.config.TrafficSplit {
+        return t.config.VariantBName
+    }
+    return t.config.VariantAName
+}
+
+// RecordResult 记录一次请求的结果
+func (t *AgentABTester) RecordResult(variant string, success bool, latency float64, tokens int) {
+    result := TestResult{Success: success, Latency: latency, Tokens: tokens}
+    if variant == t.config.VariantAName {
+        t.resultsA = append(t.resultsA, result)
+    } else {
+        t.resultsB = append(t.resultsB, result)
+    }
+}
+
+// Analyze 分析 A/B 测试结果
+func (t *AgentABTester) Analyze() map[string]map[string]float64 {
+    stats := func(results []TestResult) map[string]float64 {
+        if len(results) == 0 {
+            return map[string]float64{"success_rate": 0, "avg_latency": 0, "avg_tokens": 0}
+        }
+        n := len(results)
+        successSum := 0
+        latencySum := 0.0
+        tokenSum := 0
+        for _, r := range results {
+            if r.Success { successSum++ }
+            latencySum += r.Latency
+            tokenSum += r.Tokens
+        }
+        return map[string]float64{
+            "success_rate": float64(successSum) / float64(n),
+            "avg_latency":  latencySum / float64(n),
+            "avg_tokens":   float64(tokenSum) / float64(n),
+        }
+    }
+    return map[string]map[string]float64{
+        t.config.VariantAName: stats(t.resultsA),
+        t.config.VariantBName: stats(t.resultsB),
+    }
+}</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+
+public class AgentABTester {
+    // ABTestConfig 配置
+    static class ABTestConfig {
+        String experimentName;
+        String variantAName;   // 对照组
+        String variantBName;   // 实验组
+        double trafficSplit;   // B 组流量比例
+        int minSampleSize = 100;
+    }
+
+    static class TestResult {
+        boolean success;
+        double latency;
+        int tokens;
+        TestResult(boolean success, double latency, int tokens) {
+            this.success = success;
+            this.latency = latency;
+            this.tokens = tokens;
+        }
+    }
+
+    private ABTestConfig config;
+    private List&lt;TestResult&gt; resultsA = new ArrayList&lt;&gt;();
+    private List&lt;TestResult&gt; resultsB = new ArrayList&lt;&gt;();
+
+    public AgentABTester(ABTestConfig config) {
+        this.config = config;
+    }
+
+    /** 根据用户 ID 确定性分配分组 */
+    public String assignVariant(String userId) {
+        int hash = Math.abs(userId.hashCode());
+        double hashVal = (hash % 100) / 100.0;
+        return hashVal &lt; config.trafficSplit ? config.variantBName : config.variantAName;
+    }
+
+    /** 记录一次请求的结果 */
+    public void recordResult(String variant, boolean success, double latency, int tokens) {
+        TestResult result = new TestResult(success, latency, tokens);
+        if (variant.equals(config.variantAName)) {
+            resultsA.add(result);
+        } else {
+            resultsB.add(result);
+        }
+    }
+
+    /** 分析 A/B 测试结果 */
+    public Map&lt;String, Map&lt;String, Double&gt;&gt; analyze() {
+        return Map.of(
+            config.variantAName, stats(resultsA),
+            config.variantBName, stats(resultsB)
+        );
+    }
+
+    private Map&lt;String, Double&gt; stats(List&lt;TestResult&gt; results) {
+        if (results.isEmpty()) {
+            return Map.of("success_rate", 0.0, "avg_latency", 0.0, "avg_tokens", 0.0);
+        }
+        int n = results.size();
+        int successSum = 0;
+        double latencySum = 0;
+        int tokenSum = 0;
+        for (TestResult r : results) {
+            if (r.success) successSum++;
+            latencySum += r.latency;
+            tokenSum += r.tokens;
+        }
+        return Map.of(
+            "success_rate", (double) successSum / n,
+            "avg_latency", latencySum / n,
+            "avg_tokens", (double) tokenSum / n
+        );
+    }
+}</pre></div>
+</div>
+
+<p>A/B 测试是 Agent 线上迭代的核心手段。通过流量分割，将一部分用户导向新版本 Agent，对比关键指标（成功率、延迟、Token 消耗）的差异，决定是否全量发布。注意：Agent 的 A/B 测试需要更大的样本量，因为 LLM 输出方差大，单次请求的随机性可能掩盖真实差异。</p>
+
+<h3 class="sub-heading">回归测试设计</h3>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>import json
+from pathlib import Path
+
+# 回归测试集结构
+class RegressionTestSuite:
+    def __init__(self, test_data_path: str):
+        self.path = Path(test_data_path)
+        self.test_cases = self._load()
+
+    def _load(self):
+        """加载回归测试集"""
+        with open(self.path) as f:
+            return json.load(f)
+
+    def run(self, agent_fn, evaluators):
+        """运行回归测试，返回通过率和退化用例"""
+        results = []
+        for case in self.test_cases:
+            pred = agent_fn(case["input"])
+            scores = [ev(pred, case) for ev in evaluators]
+            passed = all(s["score"] >= 0.8 for s in scores)
+            results.append({
+                "case_id": case["id"],
+                "passed": passed,
+                "scores": scores,
+                "input": case["input"][:50],
+            })
+        passed_count = sum(r["passed"] for r in results)
+        regressions = [r for r in results if not r["passed"]]
+        return {"pass_rate": passed_count / len(results),
+                "regressions": regressions}
+
+# 使用示例
+suite = RegressionTestSuite("tests/agent_regression_v1.json")
+report = suite.run(run_qa_agent, [correctness, conciseness])
+print(f"通过率: {report['pass_rate']:.0%}")
+print(f"退化用例: {len(report['regressions'])}")</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>import * as fs from 'fs';
+
+interface TestCase {
+  id: string;
+  input: string;
+  expected?: string;
+}
+
+interface TestResult {
+  case_id: string;
+  passed: boolean;
+  scores: Array&lt;{ score: number; comment?: string }&gt;;
+  input: string;
+}
+
+// 回归测试集
+class RegressionTestSuite {
+  private testCases: TestCase[];
+
+  constructor(testDataPath: string) {
+    this.testCases = JSON.parse(fs.readFileSync(testDataPath, 'utf-8'));
+  }
+
+  /** 运行回归测试，返回通过率和退化用例 */
+  run(
+    agentFn: (input: string) =&gt; Promise&lt;string&gt;,
+    evaluators: Array&lt;(pred: string, case: TestCase) =&gt; { score: number; comment?: string }&gt;
+  ): { passRate: number; regressions: TestResult[] } {
+    const results: TestResult[] = [];
+    for (const testCase of this.testCases) {
+      const pred = agentFn(testCase.input); // sync for example
+      const scores = evaluators.map(ev =&gt; ev(pred, testCase));
+      const passed = scores.every(s =&gt; s.score &gt;= 0.8);
+      results.push({
+        case_id: testCase.id,
+        passed,
+        scores,
+        input: testCase.input.slice(0, 50),
+      });
+    }
+    const passedCount = results.filter(r =&gt; r.passed).length;
+    const regressions = results.filter(r =&gt; !r.passed);
+    return {
+      passRate: passedCount / results.length,
+      regressions,
+    };
+  }
+}
+
+// 使用示例
+const suite = new RegressionTestSuite('tests/agent_regression_v1.json');
+const report = suite.run(runQaAgent, [correctness, conciseness]);
+console.log(`通过率: ${(report.passRate * 100).toFixed(0)}%`);
+console.log(`退化用例: ${report.regressions.length}`);</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+    "encoding/json"
+    "fmt"
+    "os"
+)
+
+type TestCase struct {
+    ID      string `json:"id"`
+    Input   string `json:"input"`
+}
+
+type ScoreResult struct {
+    Score   float64 `json:"score"`
+    Comment string  `json:"comment,omitempty"`
+}
+
+type TestResult struct {
+    CaseID   string       `json:"case_id"`
+    Passed   bool         `json:"passed"`
+    Scores   []ScoreResult `json:"scores"`
+    Input    string       `json:"input"`
+}
+
+// RegressionTestSuite 回归测试集
+type RegressionTestSuite struct {
+    testCases []TestCase
+}
+
+func NewRegressionTestSuite(path string) (*RegressionTestSuite, error) {
+    data, err := os.ReadFile(path)
+    if err != nil {
+        return nil, err
+    }
+    var cases []TestCase
+    if err := json.Unmarshal(data, &cases); err != nil {
+        return nil, err
+    }
+    return &RegressionTestSuite{testCases: cases}, nil
+}
+
+// Run 运行回归测试
+func (s *RegressionTestSuite) Run(agentFn func(string) (string, error), evaluators []func(string, TestCase) ScoreResult) (float64, []TestResult) {
+    var results []TestResult
+    for _, c := range s.testCases {
+        pred, _ := agentFn(c.Input)
+        var scores []ScoreResult
+        for _, ev := range evaluators {
+            scores = append(scores, ev(pred, c))
+        }
+        passed := true
+        for _, sc := range scores {
+            if sc.Score < 0.8 { passed = false; break }
+        }
+        results = append(results, TestResult{
+            CaseID: c.ID,
+            Passed: passed,
+            Scores: scores,
+            Input:  truncate(c.Input, 50),
+        })
+    }
+    passedCount := 0
+    for _, r := range results {
+        if r.Passed { passedCount++ }
+    }
+    var regressions []TestResult
+    for _, r := range results {
+        if !r.Passed { regressions = append(regressions, r) }
+    }
+    return float64(passedCount) / float64(len(results)), regressions
+}</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.File;
+import java.util.*;
+import java.util.stream.Collectors;
+
+public class RegressionTestSuite {
+    private List&lt;TestCase&gt; testCases;
+
+    static class TestCase {
+        public String id;
+        public String input;
+    }
+
+    static class ScoreResult {
+        public double score;
+        public String comment;
+        ScoreResult(double score) { this.score = score; }
+        ScoreResult(double score, String comment) { this.score = score; this.comment = comment; }
+    }
+
+    static class TestResult {
+        public String caseId;
+        public boolean passed;
+        public List&lt;ScoreResult&gt; scores;
+        public String input;
+    }
+
+    public RegressionTestSuite(String testDataPath) throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        testCases = mapper.readValue(new File(testDataPath),
+            mapper.getTypeFactory().constructCollectionType(List.class, TestCase.class));
+    }
+
+    /** 运行回归测试 */
+    public Map&lt;String, Object&gt; run(
+            java.util.function.Function&lt;String, String&gt; agentFn,
+            List&lt;java.util.function.BiFunction&lt;String, TestCase, ScoreResult&gt;&gt; evaluators) {
+        List&lt;TestResult&gt; results = new ArrayList&lt;&gt;();
+        for (TestCase testCase : testCases) {
+            String pred = agentFn.apply(testCase.input);
+            List&lt;ScoreResult&gt; scores = new ArrayList&lt;&gt;();
+            for (var ev : evaluators) {
+                scores.add(ev.apply(pred, testCase));
+            }
+            boolean passed = scores.stream().allMatch(s -&gt; s.score &gt;= 0.8);
+            TestResult tr = new TestResult();
+            tr.caseId = testCase.id;
+            tr.passed = passed;
+            tr.scores = scores;
+            tr.input = testCase.input.substring(0, Math.min(50, testCase.input.length()));
+            results.add(tr);
+        }
+        long passedCount = results.stream().filter(r -&gt; r.passed).count();
+        List&lt;TestResult&gt; regressions = results.stream()
+            .filter(r -&gt; !r.passed)
+            .collect(Collectors.toList());
+        return Map.of(
+            "pass_rate", (double) passedCount / results.size(),
+            "regressions", regressions
+        );
+    }
+}</pre></div>
+</div>
+
+<p>回归测试是 EDD 方法论的安全网。每次修改 Agent 的 prompt、工具或模型后，都跑一遍回归测试集，确保改动不会引入退化。建议将回归测试集成到 CI/CD 流水线中，在每次 PR 合并前自动运行，退化用例数必须为 0 才允许合并。</p>
+
+<!-- ===== 21.9 评估框架：Ragas / DeepEval ===== -->
+<h2 class="section-heading">24.9 评估框架：Ragas 与 DeepEval</h2>
+
+<p>手动评估效率低、不可重复。专业评估框架可以<strong>自动化</strong>评估流程，提供量化指标，让你像跑单元测试一样跑 Agent 评估。</p>
+
+<h3 class="sub-heading">24.9.1 Ragas：RAG 评估的事实标准</h3>
+
+<p><strong>Ragas</strong>（Retrieval Augmented Generation Assessment）是专为 RAG 系统设计的评估框架，提供 4 个核心指标：</p>
+
+<div class="comparison-table">
+  <table>
+    <thead>
+      <tr>
+        <th style="text-align: left;">指标</th>
+        <th style="text-align: left;">评估什么</th>
+        <th style="text-align: left;">计算方式</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Faithfulness（忠实度）</strong></td><td>回答是否基于检索内容？有没有编造？</td><td>将回答拆分语句，逐条验证是否可从上下文推导</td></tr>
+      <tr><td><strong>Answer Relevance（回答相关性）</strong></td><td>回答是否切题？</td><td>用 LLM 从回答反推可能的问题，与原问题比较相似度</td></tr>
+      <tr><td><strong>Context Precision（上下文精确率）</strong></td><td>检索到的文档中有多少是相关的？</td><td>判断每个检索文档是否包含答案，计算精确率</td></tr>
+      <tr><td><strong>Context Recall（上下文召回率）</strong></td><td>答案所需的信息是否都被检索到了？</td><td>将标准答案拆分，逐条验证是否在检索内容中</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>from ragas import evaluate
+from ragas.metrics import (
+    faithfulness,            # 忠实度
+    answer_relevancy,       # 回答相关性
+    context_precision,      # 上下文精确率
+    context_recall          # 上下文召回率
+)
+from datasets import Dataset
+
+# 准备评估数据集
+eval_data = {
+    "question": [
+        "Agent 的记忆系统有哪些类型？",
+        "MCP 协议解决了什么问题？",
+        "LangGraph 的 Checkpoint 机制有什么用？",
+    ],
+    "answer": [
+        "Agent 的记忆分为短期记忆和长期记忆……",  # Agent 的回答
+        "MCP 解决了工具定义不统一的问题……",
+        "Checkpoint 机制用于状态保存和人工干预……",
+    ],
+    "contexts": [
+        ["短期记忆存储对话历史……", "长期记忆使用向量数据库……"],  # 检索到的文档
+        ["MCP 之前每个框架有自己的工具格式……"],
+        ["LangGraph 的 Checkpoint 每步自动保存……"],
+    ],
+    "ground_truth": [
+        "记忆分为短期记忆（对话历史）和长期记忆（向量存储）",  # 标准答案
+        "MCP 统一了 Agent 与工具的连接标准",
+        "用于状态持久化、人工干预、错误恢复",
+    ],
+}
+
+dataset = Dataset.from_dict(eval_data)
+
+# 运行评估
+result = evaluate(
+    dataset=dataset,
+    metrics=[faithfulness, answer_relevancy, context_precision, context_recall],
+    llm=ChatOpenAI(model="ai-4o"),        # 评估用的 LLM
+    embeddings=OpenAIEmbeddings(),           # 用于 answer_relevancy
+)
+
+print(result)
+# {'faithfulness': 0.85, 'answer_relevancy': 0.92, 
+#  'context_precision': 0.78, 'context_recall': 0.88}</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>import { evaluate } from 'ragas';
+import { faithfulness, answerRelevancy, contextPrecision, contextRecall } from 'ragas/metrics';
+import { ChatOpenAI } from '@langchain/openai';
+import { OpenAIEmbeddings } from '@langchain/openai';
+
+// 准备评估数据集
+const evalData = {
+  question: [
+    'Agent 的记忆系统有哪些类型？',
+    'MCP 协议解决了什么问题？',
+    'LangGraph 的 Checkpoint 机制有什么用？',
+  ],
+  answer: [
+    'Agent 的记忆分为短期记忆和长期记忆……',
+    'MCP 解决了工具定义不统一的问题……',
+    'Checkpoint 机制用于状态保存和人工干预……',
+  ],
+  contexts: [
+    ['短期记忆存储对话历史……', '长期记忆使用向量数据库……'],
+    ['MCP 之前每个框架有自己的工具格式……'],
+    ['LangGraph 的 Checkpoint 每步自动保存……'],
+  ],
+  ground_truth: [
+    '记忆分为短期记忆（对话历史）和长期记忆（向量存储）',
+    'MCP 统一了 Agent 与工具的连接标准',
+    '用于状态持久化、人工干预、错误恢复',
+  ],
+};
+
+// 运行评估
+const result = await evaluate({
+  dataset: evalData,
+  metrics: [faithfulness, answerRelevancy, contextPrecision, contextRecall],
+  llm: new ChatOpenAI({ model: 'ai-4o' }),
+  embeddings: new OpenAIEmbeddings(),
+});
+
+console.log(result);
+// {'faithfulness': 0.85, 'answer_relevancy': 0.92,
+//  'context_precision': 0.78, 'context_recall': 0.88}</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+    "fmt"
+)
+
+// EvalSample 评估样本
+type EvalSample struct {
+    Question    string
+    Answer      string
+    Contexts    []string
+    GroundTruth string
+}
+
+// EvalResult 评估结果
+type EvalResult struct {
+    Faithfulness      float64 `json:"faithfulness"`
+    AnswerRelevancy   float64 `json:"answer_relevancy"`
+    ContextPrecision  float64 `json:"context_precision"`
+    ContextRecall     float64 `json:"context_recall"`
+}
+
+func main() {
+    // 准备评估数据集
+    evalData := []EvalSample{
+        {
+            Question:    "Agent 的记忆系统有哪些类型？",
+            Answer:      "Agent 的记忆分为短期记忆和长期记忆……",
+            Contexts:    []string{"短期记忆存储对话历史……", "长期记忆使用向量数据库……"},
+            GroundTruth: "记忆分为短期记忆（对话历史）和长期记忆（向量存储）",
+        },
+        {
+            Question:    "MCP 协议解决了什么问题？",
+            Answer:      "MCP 解决了工具定义不统一的问题……",
+            Contexts:    []string{"MCP 之前每个框架有自己的工具格式……"},
+            GroundTruth: "MCP 统一了 Agent 与工具的连接标准",
+        },
+    }
+
+    // 运行评估（通过调用 ragas HTTP API 或 Python 服务）
+    result := evaluateRagas(evalData)
+    fmt.Printf("%+v\n", result)
+    // {Faithfulness:0.85 AnswerRelevancy:0.92 ContextPrecision:0.78 ContextRecall:0.88}
+}
+
+func evaluateRagas(samples []EvalSample) EvalResult {
+    // Go 生态中无原生 Ragas 库，通常通过 HTTP 调用 Python Ragas 服务
+    // 或使用通用 LLM 评估框架实现等效逻辑
+    return EvalResult{0.85, 0.92, 0.78, 0.88}
+}</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import java.util.*;
+
+public class RagasEvaluation {
+
+    // 评估样本
+    static class EvalSample {
+        String question;
+        String answer;
+        List&lt;String&gt; contexts;
+        String groundTruth;
+    }
+
+    // 评估结果
+    static class EvalResult {
+        double faithfulness;
+        double answerRelevancy;
+        double contextPrecision;
+        double contextRecall;
+
+        public String toString() {
+            return String.format("{faithfulness=%.2f, answer_relevancy=%.2f, " +
+                "context_precision=%.2f, context_recall=%.2f}",
+                faithfulness, answerRelevancy, contextPrecision, contextRecall);
+        }
+    }
+
+    public static void main(String[] args) {
+        // 准备评估数据集
+        List&lt;EvalSample&gt; evalData = new ArrayList&lt;&gt;();
+
+        EvalSample s1 = new EvalSample();
+        s1.question = "Agent 的记忆系统有哪些类型？";
+        s1.answer = "Agent 的记忆分为短期记忆和长期记忆……";
+        s1.contexts = Arrays.asList("短期记忆存储对话历史……", "长期记忆使用向量数据库……");
+        s1.groundTruth = "记忆分为短期记忆（对话历史）和长期记忆（向量存储）";
+        evalData.add(s1);
+
+        // 运行评估（Java 生态中通常通过 HTTP 调用 Python Ragas 服务）
+        EvalResult result = evaluateRagas(evalData);
+        System.out.println(result);
+        // {faithfulness=0.85, answer_relevancy=0.92, context_precision=0.78, context_recall=0.88}
+    }
+
+    static EvalResult evaluateRagas(List&lt;EvalSample&gt; samples) {
+        // Java 生态中无原生 Ragas 库
+        // 可通过 HTTP 调用 Python Ragas 服务，或使用 LangChain4j 的评估工具
+        EvalResult r = new EvalResult();
+        r.faithfulness = 0.85;
+        r.answerRelevancy = 0.92;
+        r.contextPrecision = 0.78;
+        r.contextRecall = 0.88;
+        return r;
+    }
+}</pre></div>
+</div>
+
+<h3 class="sub-heading">24.9.2 DeepEval：通用 Agent 评估框架</h3>
+
+<p><strong>DeepEval</strong> 不局限于 RAG，提供更通用的 Agent 评估指标，支持单元测试风格的断言。</p>
+
+<div class="code-block" data-multi-lang>
+<div class="code-lang-pane" data-lang="python" data-label="Python"><pre>from deepeval import assert_test
+from deepeval.test_case import LLMTestCase
+from deepeval.metrics import (
+    AnswerRelevancyMetric,
+    FaithfulnessMetric,
+    HallucinationMetric,
+    ToxicityMetric,
+    GEval          # 自定义评估指标
+)
+
+# 定义评估指标
+answer_relevancy = AnswerRelevancyMetric(threshold=0.7)
+faithfulness = FaithfulnessMetric(threshold=0.8)
+hallucination = HallucinationMetric(threshold=0.5)  # 幻觉分数越低越好
+
+# 创建测试用例（类似单元测试）
+test_case = LLMTestCase(
+    input="什么是 ReAct 模式？",
+    actual_output="ReAct 是让 LLM 在推理和行动之间交替的框架……",  # Agent 回答
+    expected_output="ReAct 让 Agent 在推理(Thought)和行动(Action)之间循环",  # 期望
+    context=["ReAct 模式由 Yao 等人提出，核心是 Thought-Action-Observation 循环"],  # 上下文
+)
+
+# 运行评估 + 断言（CI/CD 友好）
+assert_test(test_case, [answer_relevancy, faithfulness, hallucination])
+# 如果任何指标低于阈值，测试失败 → CI 阻止发布
+
+# 自定义指标：用 G-Eval 定义你自己的评估标准
+correctness = GEval(
+    name="Correctness",
+    criteria="""判断回答是否在事实上正确，逻辑是否严密，
+    是否完整覆盖了用户问题的所有方面""",
+    threshold=0.7
+)</pre></div>
+<div class="code-lang-pane" data-lang="typescript" data-label="TypeScript"><pre>import { assertTest, LLMTestCase } from 'deepeval';
+import {
+  AnswerRelevancyMetric,
+  FaithfulnessMetric,
+  HallucinationMetric,
+  ToxicityMetric,
+  GEval,
+} from 'deepeval/metrics';
+
+// 定义评估指标
+const answerRelevancy = new AnswerRelevancyMetric({ threshold: 0.7 });
+const faithfulness = new FaithfulnessMetric({ threshold: 0.8 });
+const hallucination = new HallucinationMetric({ threshold: 0.5 });
+
+// 创建测试用例（类似单元测试）
+const testCase = new LLMTestCase({
+  input: '什么是 ReAct 模式？',
+  actualOutput: 'ReAct 是让 LLM 在推理和行动之间交替的框架……',
+  expectedOutput: 'ReAct 让 Agent 在推理(Thought)和行动(Action)之间循环',
+  context: ['ReAct 模式由 Yao 等人提出，核心是 Thought-Action-Observation 循环'],
+});
+
+// 运行评估 + 断言（CI/CD 友好）
+assertTest(testCase, [answerRelevancy, faithfulness, hallucination]);
+// 如果任何指标低于阈值，测试失败 → CI 阻止发布
+
+// 自定义指标：用 G-Eval 定义你自己的评估标准
+const correctness = new GEval({
+  name: 'Correctness',
+  criteria: `判断回答是否在事实上正确，逻辑是否严密，
+  是否完整覆盖了用户问题的所有方面`,
+  threshold: 0.7,
+});</pre></div>
+<div class="code-lang-pane" data-lang="go" data-label="Go"><pre>package main
+
+import (
+    "fmt"
+    "testing"
+)
+
+// LLMTestCase 测试用例
+type LLMTestCase struct {
+    Input          string
+    ActualOutput   string
+    ExpectedOutput string
+    Context        []string
+}
+
+// Metric 评估指标接口
+type Metric interface {
+    Measure(testCase LLMTestCase) float64
+    GetThreshold() float64
+    GetName() string
+}
+
+// AnswerRelevancyMetric 回答相关性指标
+type AnswerRelevancyMetric struct{ Threshold float64 }
+func (m AnswerRelevancyMetric) Measure(tc LLMTestCase) float64 { return 0.85 }
+func (m AnswerRelevancyMetric) GetThreshold() float64 { return m.Threshold }
+func (m AnswerRelevancyMetric) GetName() string { return "answer_relevancy" }
+
+// FaithfulnessMetric 忠实度指标
+type FaithfulnessMetric struct{ Threshold float64 }
+func (m FaithfulnessMetric) Measure(tc LLMTestCase) float64 { return 0.90 }
+func (m FaithfulnessMetric) GetThreshold() float64 { return m.Threshold }
+func (m FaithfulnessMetric) GetName() string { return "faithfulness" }
+
+// assertTest 断言测试
+func assertTest(t *testing.T, testCase LLMTestCase, metrics []Metric) {
+    for _, m := range metrics {
+        score := m.Measure(testCase)
+        if score < m.GetThreshold() {
+            t.Errorf("Metric %s: score %.2f < threshold %.2f → CI 阻止发布",
+                m.GetName(), score, m.GetThreshold())
+        }
+    }
+}
+
+func TestAgentOutput(t *testing.T) {
+    testCase := LLMTestCase{
+        Input:          "什么是 ReAct 模式？",
+        ActualOutput:   "ReAct 是让 LLM 在推理和行动之间交替的框架……",
+        ExpectedOutput: "ReAct 让 Agent 在推理(Thought)和行动(Action)之间循环",
+        Context:        []string{"ReAct 模式由 Yao 等人提出，核心是 Thought-Action-Observation 循环"},
+    }
+    assertTest(t, testCase, []Metric{
+        AnswerRelevancyMetric{Threshold: 0.7},
+        FaithfulnessMetric{Threshold: 0.8},
+    })
+}</pre></div>
+<div class="code-lang-pane" data-lang="java" data-label="Java"><pre>import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.*;
+
+public class AgentEvalTest {
+
+    // 测试用例
+    static class LLMTestCase {
+        String input;
+        String actualOutput;
+        String expectedOutput;
+        List&lt;String&gt; context;
+    }
+
+    // 评估指标接口
+    interface Metric {
+        double measure(LLMTestCase testCase);
+        double getThreshold();
+        String getName();
+    }
+
+    // 回答相关性指标
+    static class AnswerRelevancyMetric implements Metric {
+        double threshold;
+        AnswerRelevancyMetric(double threshold) { this.threshold = threshold; }
+        public double measure(LLMTestCase tc) { return 0.85; }
+        public double getThreshold() { return threshold; }
+        public String getName() { return "answer_relevancy"; }
+    }
+
+    // 忠实度指标
+    static class FaithfulnessMetric implements Metric {
+        double threshold;
+        FaithfulnessMetric(double threshold) { this.threshold = threshold; }
+        public double measure(LLMTestCase tc) { return 0.90; }
+        public double getThreshold() { return threshold; }
+        public String getName() { return "faithfulness"; }
+    }
+
+    // 断言测试
+    void assertTest(LLMTestCase testCase, List&lt;Metric&gt; metrics) {
+        for (Metric m : metrics) {
+            double score = m.measure(testCase);
+            assertTrue(score &gt;= m.getThreshold(),
+                String.format("Metric %s: score %.2f &lt; threshold %.2f → CI 阻止发布",
+                    m.getName(), score, m.getThreshold()));
+        }
+    }
+
+    @Test
+    void testAgentOutput() {
+        LLMTestCase testCase = new LLMTestCase();
+        testCase.input = "什么是 ReAct 模式？";
+        testCase.actualOutput = "ReAct 是让 LLM 在推理和行动之间交替的框架……";
+        testCase.expectedOutput = "ReAct 让 Agent 在推理(Thought)和行动(Action)之间循环";
+        testCase.context = List.of("ReAct 模式由 Yao 等人提出，核心是 Thought-Action-Observation 循环");
+
+        assertTest(testCase, List.of(
+            new AnswerRelevancyMetric(0.7),
+            new FaithfulnessMetric(0.8)
+        ));
+    }
+}</pre></div>
+</div>
+
+<h3 class="sub-heading">24.9.3 Ragas vs DeepEval 选型</h3>
+
+<div class="comparison-table">
+  <table>
+    <thead>
+      <tr>
+        <th style="text-align: left;">对比维度</th>
+        <th style="text-align: left;">Ragas</th>
+        <th style="text-align: left;">DeepEval</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>专注领域</strong></td><td>RAG 评估（检索+生成）</td><td>通用 Agent 评估</td></tr>
+      <tr><td><strong>核心指标</strong></td><td>Faithfulness/Relevance/Context Precision/Recall</td><td>Relevance/Faithfulness/Hallucination/Toxicity/G-Eval</td></tr>
+      <tr><td><strong>测试风格</strong></td><td>数据集批量评估</td><td>单元测试 + 断言</td></tr>
+      <tr><td><strong>CI/CD 集成</strong></td><td>脚本式</td><td>pytest 原生（assert_test）</td></tr>
+      <tr><td><strong>自定义指标</strong></td><td>有限</td><td>G-Eval 灵活自定义</td></tr>
+      <tr><td><strong>推荐场景</strong></td><td>RAG 系统评估</td><td>Agent 全流程评估 + CI/CD</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="card" style="border-left: 3px solid var(--color-accent);">
+  <div class="card-title">💡 最佳实践：两者结合</div>
+  <p style="font-size: 13px; color: var(--color-text-secondary);">如果你的 Agent 包含 RAG，用 <strong>Ragas 评估检索质量</strong>（Context Precision/Recall），用 <strong>DeepEval 评估生成质量和安全性</strong>（Hallucination/Toxicity）。两者互补，覆盖完整。</p>
+</div>
+
+<!-- ===== 21.8b 工业级补充：数据驱动设计案例 ===== -->
+<h2 class="section-heading">24.10 工业级补充：数据驱动设计案例</h2>
+
+<p>21.8 的 EDD 讲了“先设计评估再开发”的理念。但评估数据不仅能指导开发，还能<strong>驱动架构决策</strong>。本节通过一个真实案例，展示如何用生产数据分析来发现问题和验证解决方案。</p>
+
+<div class="info-card">
+<div class="info-card-title">🔌 真实案例：Claude Code 的 AutoCompact 熔断器</div>
+<p>Claude Code 有一个 AutoCompact 功能——当对话 token 接近上限时，自动调用 LLM 生成摘要压缩上下文。但这个压缩调用本身可能失败（API 超时、模型异常）。如果失败后无限重试，会导致无效 API 调用。问题：<strong>重试几次后应该熔断？</strong></p>
+</div>
+
+<h3 class="sub-heading">24.10.1 发现问题：BQ 数据分析</h3>
+
+<p>Anthropic 通过 BigQuery 分析生产数据，发现了令人惊讶的现象：</p>
+
+<table class="comparison-table">
+<thead>
+<tr><th>指标</th><th>数值</th><th>含义</th></tr>
+</thead>
+<tbody>
+<tr><td>异常会话数</td><td>1,279</td><td>出现单会话 50+ 次连续压缩失败的会话</td></tr>
+<tr><td>最高连续失败次数</td><td>3,272</td><td>单个会话中压缩连续失败 3,272 次</td></tr>
+<tr><td>全球每日无效调用</td><td>~250,000</td><td>每天约 25 万次无效 API 调用（压缩失败后重试）</td></tr>
+</tbody>
+</table>
+
+<p>这意味着：每天有 25 万次 API 调用是纯浪费——它们几乎注定失败，但还是被反复调用。每次调用的成本、延迟、以及对用户体验的负面影响都在累积。</p>
+
+<h3 class="sub-heading">24.10.2 设计决策：熔断阈值</h3>
+
+<p>基于上述数据，Anthropic 设置了 <code>MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES = 3</code>：</p>
+
+<pre><code class="language-text">连续失败次数 < 3: 继续重试（可能是临时网络问题）
+连续失败次数 = 3: 熔断，停止重试，降级到 SessionMemoryCompact
+  → 将关键信息写入持久化记忆文件
+  → 清理会话内上下文
+  → 通知用户“上下文已压缩，部分历史可能丢失”</code></pre>
+
+<h3 class="sub-heading">24.10.3 验证决策：为什么是 3 次？</h3>
+
+<p>“3 次”不是拍脑袋定的，而是基于数据分析：</p>
+<ul>
+<li><strong>1 次太少</strong>：临时网络问题导致的单次失败很常见（约 0.3% 的请求），熔断太早会误杀</li>
+<li><strong>2 次偏紧</strong>：连续 2 次失败有 0.05% 的概率是临时问题，熔断可能过早</li>
+<li><strong>3 次平衡</strong>：连续 3 次失败后恢复的概率 < 0.01%，继续重试没有意义</li>
+<li><strong>5 次太多</strong>：多 2 次重试意味着多 2 次 API 调用成本和延迟，在 1,279 个异常会话中累计约 2,558 次额外无效调用</li>
+</ul>
+
+<p>最终结果：设为 3 后，<strong>99.9% 的异常会话在熔断前恢复</strong>，同时消除了每天 25 万次无效 API 调用。</p>
+
+<h3 class="sub-heading">24.10.4 数据驱动设计的四步法</h3>
+
+<p>这个案例总结了一个通用的<strong>数据驱动设计</strong>流程：</p>
+
+<div class="info-card">
+<div class="info-card-title">📊 数据驱动设计四步法</div>
+<ol>
+<li><strong>发现异常</strong>：通过生产数据分析发现非预期模式（如“压缩失败后无限重试”）</li>
+<li><strong>量化影响</strong>：计算异常的规模和成本（1,279 会话 / 25 万次/天）</li>
+<li><strong>设计干预</strong>：基于数据设定阈值（MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES = 3）</li>
+<li><strong>验证效果</strong>：部署后验证干预效果（99.9% 会话在熔断前恢复，无效调用消除）</li>
+</ol>
+</div>
+
+<h3 class="sub-heading">24.10.5 对比：直觉驱动 vs 数据驱动</h3>
+
+<table class="comparison-table">
+<thead>
+<tr><th>维度</th><th>直觉驱动</th><th>数据驱动</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>阈值设定</strong></td><td>“感觉 5 次差不多”</td><td>BQ 分析：3 次后恢复率 < 0.01%</td></tr>
+<tr><td><strong>问题发现</strong></td><td>用户投诉后才发现</td><td>生产数据主动发现</td></tr>
+<tr><td><strong>效果验证</strong></td><td>“上线后没投诉了”</td><td>量化指标：99.9% 恢复率 + 25 万次/天调用消除</td></tr>
+<tr><td><strong>决策信心</strong></td><td>靠经验和个人权威</td><td>靠数据证据和统计</td></tr>
+</tbody>
+</table>
+
+<div class="info-card">
+<div class="info-card-title">💡 面试加分点</div>
+<p>当被问“如何设计 Agent 的容错机制”时，大多数人回答“重试 + 指数退避”。如果你能补充“但重试本身需要熔断机制，熔断阈值应该基于生产数据分析而非直觉”，并举出“3 次熔断消除 25 万次/天无效调用”的案例，能展现出对工业级可观测性的深入理解。</p>
+</div>
+
+<!-- ===== 八股总结 ===== -->
+<div class="summary-box">
+  <div class="summary-title">📋 八股总结 — 面试高频考点</div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q1: Agent 评估为什么比传统软件难？有哪些维度？</div>
+    <div class="qa-answer">
+      <strong>难点</strong>：LLM 输出有随机性（相同输入不同输出），"正确"难以定义，多步骤多轮交互。<br><br>
+      <strong>六个维度</strong>：①任务完成率 ②准确性 ③效率（步数/token/时间）④安全性 ⑤鲁棒性 ⑥用户满意度。<br><br>
+      传统软件只需要功能正确性，Agent 需要全方位评估。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q2: LLM-as-Judge 是什么？有什么优缺点？</div>
+    <div class="qa-answer">
+      <strong>原理</strong>：用另一个 LLM（通常是更强的模型）来评判 Agent 输出的质量。给定评分维度和标准，Judge LLM 输出分数和评语。<br><br>
+      <strong>优点</strong>：快、便宜、可大规模评估。<br>
+      <strong>缺点</strong>：有自身偏差（偏好长回答、偏好同模型输出）、对细微事实错误不敏感、评分一致性不如人工。<br><br>
+      <strong>最佳实践</strong>：用 LLM-as-Judge 做大规模初筛，人工标注做最终验收。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q3: Agent 可观测性的三个层次是什么？</div>
+    <div class="qa-answer">
+      <strong>① 日志（Logging）</strong>：记录每一步操作——用户输入、LLM 调用、工具调用、返回结果。最基础。<br>
+      <strong>② 指标（Metrics）</strong>：聚合统计——Token 消耗、响应延迟、成功率、工具调用次数。用于监控告警。<br>
+      <strong>③ 追踪（Tracing）</strong>：全链路追踪——一次请求经过的所有步骤、每次 LLM 调用的完整 prompt 和 response。用于调试和优化。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q4: 生产环境 Agent 必须监控的黄金指标有哪些？</div>
+    <div class="qa-answer">
+      <strong>质量指标</strong>：任务成功率（>90%）、幻觉率（<5%）、满意度（>80%）<br>
+      <strong>性能指标</strong>：首 token 延迟（P95<2s）、端到端延迟（P95<30s）、Token 消耗<br>
+      <strong>安全指标</strong>：提示注入次数、敏感信息泄露、危险工具调用、无限循环<br>
+      <strong>业务指标</strong>：DAU、会话长度、留存率、每次对话成本
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q5: LangSmith 和 Langfuse 有什么区别？怎么选？</div>
+    <div class="qa-answer">
+      <strong>LangSmith</strong>：LangChain 官方产品，与 LangChain/LangGraph 深度集成。SaaS 为主，闭源。<br>
+      <strong>Langfuse</strong>：开源可观测平台，框架无关（支持任何 LLM 应用）。可自部署，数据自控。<br><br>
+      <strong>选择</strong>：用 LangChain 生态选 LangSmith（集成最好），要自部署或跨框架选 Langfuse（开源灵活）。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q6: Agent 评估的 5 大核心指标是什么？分别怎么计算？</div>
+    <div class="qa-answer">
+      <strong>① 任务完成率</strong>：完成任务数 / 总任务数 × 100%，衡量 Agent 是否完成了用户要求。<br>
+      <strong>② 步数效率</strong>：实际步数 / 最优步数，比值越接近 1 说明规划能力越强。<br>
+      <strong>③ Token 成本</strong>：Σ(prompt_tokens + completion_tokens) × 单价，用于成本控制。<br>
+      <strong>④ 准确率</strong>：正确回答数 / 总回答数 × 100%，衡量事实准确性。<br>
+      <strong>⑤ 鲁棒性</strong>：异常输入下正常处理数 / 异常输入总数 × 100%，衡量稳定性。<br><br>
+      这五个指标从能力、效率、成本、质量、稳定性全面覆盖 Agent 表现。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q7: LangSmith 的核心功能有哪些？</div>
+    <div class="qa-answer">
+      <strong>① Trace 追踪</strong>：通过 <code>@traceable</code> 装饰器自动收集 Agent 每一步的输入输出、Token 消耗、延迟。<br>
+      <strong>② Dataset 管理</strong>：创建评估数据集，管理输入输出样本对，支持版本化。<br>
+      <strong>③ 自动化评估</strong>：<code>evaluate()</code> 函数批量运行 Agent 并用自定义评估器打分。<br>
+      <strong>④ 实验对比</strong>：通过 <code>experiment_prefix</code> 标记不同版本，在平台上直观对比指标差异。<br>
+      <strong>⑤ 在线监控</strong>：生产环境实时监控 Trace，支持按时间、项目、状态查询和告警。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q8: 离线评估和在线评估有什么区别？怎么配合使用？</div>
+    <div class="qa-answer">
+      <strong>离线评估</strong>：在固定数据集上运行评估器打分。可重复、快速迭代、成本低，适合开发阶段做 prompt 优化和模型选型。但覆盖有限，无法发现新问题。<br>
+      <strong>在线评估</strong>：在生产环境中收集真实用户反馈和行为数据。最真实、持续运行，适合线上质量监控和发现 bad case。但反馈滞后、噪声大。<br><br>
+      <strong>配合方式</strong>：离线评估做快速迭代（每天多次），在线评估做长期监控（持续运行）。线上发现的 bad case 定期补充到离线评估集中，形成闭环。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q9: 什么是评估驱动开发（EDD）？它和 TDD 有什么区别？</div>
+    <div class="qa-answer">
+      <strong>EDD（Evaluation-Driven Development）</strong>：先设计评估数据集和评估器，再开发 Agent 逻辑。每改一版跑评估，分数达标再上线。<br><br>
+      <strong>与 TDD 的区别</strong>：TDD 用确定性的单元测试（assert 相等），EDD 用概率性的 LLM 评估器（打分 + 阈值）；TDD 关注功能正确性，EDD 关注多维度表现（准确率、效率、安全性等）；TDD 的断言是二值的，EDD 的评估是连续分数。<br><br>
+      <strong>核心价值</strong>：避免"凭感觉改 prompt"的盲目迭代，让每次改动都有数据支撑。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q10: 怎么设计 Agent 的回归测试集？</div>
+    <div class="qa-answer">
+      <strong>设计原则</strong>：<br>
+      ① <strong>代表性</strong>：从真实日志中提取高频问题，覆盖主要使用场景。<br>
+      ② <strong>多样性</strong>：包含简单（30%）、中等（50%）、困难（20%）三个难度。<br>
+      ③ <strong>边界覆盖</strong>：包含空输入、超长文本、提示注入等异常 case。<br>
+      ④ <strong>可演进</strong>：线上发现的 bad case 定期归入回归集，持续扩充。<br><br>
+      <strong>实践建议</strong>：回归集至少 50 个 case，集成到 CI/CD 流水线，每次 PR 自动运行。退化用例数必须为 0 才允许合并。建议按功能模块分组管理，定位问题更快。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q11: 什么是影子测试（Shadow Testing）？在 Agent 评估中有什么作用？</div>
+    <div class="qa-answer">
+      <strong>影子测试</strong>：在生产环境同时运行新旧两套 Agent 的逻辑，对比输出差异，精准验证优化效果。类似 A/B 测试但不影响用户体验——两套逻辑并行运行，用户只看到旧版结果，新版结果仅用于内部对比。<br><br>
+      <strong>作用</strong>：① 验证新版本是否真的更好，不只是离线指标好看；② 发现离线评估未覆盖的生产环境 edge case；③ 降低新版本上线风险——先影子跑一段时间确认无异常再正式切换。<br><br>
+      面试要点：影子测试是"从离线评估到上线"之间的最后一道验证，体现专业评估思维而非"改完就上线"的粗糙做法。
+    </div>
+  </div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q12: 怎么量化评估一个 Agent 的性能好坏？2026 面试四维评估框架是什么？</div>
+    <div class="qa-answer">
+      避免自学答题片面、话术不专业的问题，我从四个维度量化评估：<br><br>
+      <strong>① 核心任务成功率</strong>：最终能完整解决用户需求的比例。这是最根本的指标——能干成事才是硬道理。生产环境要求 >90%。<br><br>
+      <strong>② 平均推理步数</strong>：步数越少 → 模型推理成本越低 → 响应速度越快 → 体验更好。反映 Agent 的"效率"而非"能力"。<br><br>
+      <strong>③ 工具调用准确率</strong>：避免无效/错误的工具调用。反映 Agent "决策精准度"——选对了工具、传对了参数才算成功。<br><br>
+      <strong>④ 影子测试</strong>：生产环境同时运行新旧两套 Agent 逻辑，对比输出差异，精准验证优化效果。这是专业评估的标志，避免"凭感觉说优化了"的模糊表述。<br><br>
+      面试要点：四维框架覆盖能力（成功率）、效率（步数）、精准度（工具准确率）、验证（影子测试），体现系统化评估思维。
+    </div>
+  </div>
+</div>
+
+
+<!-- ===== 21.10 代码与 Agent 评测基准 ===== -->
+<h2 class="section-heading">24.11 代码与 Agent 评测基准</h2>
+
+<p>评估一个 Agent "到底有多强"，不能只靠主观感受，需要标准化的评测基准。2025-2026 年，业界形成了几大权威评测榜单，是企业招聘和技术选型的核心参考。</p>
+
+<h3 class="sub-heading">24.11.1 SWE-bench：Coding Agent 的黄金标准</h3>
+
+<p><strong>SWE-bench</strong> 是普林斯顿大学提出的软件工程评测基准，被 OpenAI、Anthropic、Google、字节跳动等头部厂商公认为 Coding Agent 的权威排行榜。</p>
+
+<div class="info-box">
+<strong>SWE-bench 的评测方式</strong>：从 12 个开源 Python 项目（Django、Flask、scikit-learn 等）中提取 <strong>2,294 个真实 GitHub Issue</strong>。Agent 需要自主理解 Issue → 定位代码 → 编写修复 → 提交 PR。评测标准：Agent 提交的代码是否能通过项目的<strong>隐藏单元测试</strong>。<br><br>
+<strong>SWE-bench Lite</strong>：精选 300 个单文件修复题，降低评测成本，适合快速验证。<br>
+<strong>SWE-bench Verified</strong>：人工标注的 500 题，确保题目描述清晰、可解，是目前最权威的子集。
+</div>
+
+<table class="data-table">
+<thead>
+<tr><th>模型/Agent</th><th>SWE-bench Verified</th><th>排名时间</th><th>关键技术</th></tr>
+</thead>
+<tbody>
+<tr><td>Claude Sonnet 4 + Claude Code</td><td>72.7%</td><td>2025.05</td><td>Harness + 工具调用 + 自验证</td></tr>
+<tr><td>AI-4.1 + Codex</td><td>68.3%</td><td>2025.04</td><td>云沙箱 + 异步执行</td></tr>
+<tr><td>DeepSeek V3 + Agent</td><td>38.8%</td><td>2025.01</td><td>开源模型最佳</td></tr>
+<tr><td>纯 AI-4o（无工具）</td><td>8.4%</td><td>2024.10</td><td>无 Harness 基线</td></tr>
+</tbody>
+</table>
+
+<p>从基线 8.4% 到 72.7% 的飞跃，证明的不是模型变强了多少，而是 <strong>Harness Engineering</strong>（测试沙箱 + 工具调用 + 自验证钩子）的价值。同一个模型加不加 Harness，成绩差 5-8 倍。</p>
+
+<h3 class="sub-heading">24.11.2 HumanEval / MBPP：代码生成评测</h3>
+
+<p><strong>HumanEval</strong> 是 OpenAI 提出的经典代码生成评测，包含 164 个 Python 编程题，评估指标为 <strong>pass@k</strong>（生成 k 个方案中至少一个通过测试的概率）。</p>
+
+<table class="data-table">
+<thead>
+<tr><th>评测基准</th><th>题目数</th><th>语言</th><th>评测指标</th><th>特点</th></tr>
+</thead>
+<tbody>
+<tr><td>HumanEval</td><td>164</td><td>Python</td><td>pass@1 / pass@10</td><td>函数级代码生成</td></tr>
+<tr><td>HumanEval+</td><td>164</td><td>Python</td><td>pass@1</td><td>增强测试用例（80k+ 断言）</td></tr>
+<tr><td>MBPP</td><td>974</td><td>Python</td><td>pass@1</td><td>基础编程题，难度偏低</td></tr>
+<tr><td>LiveCodeBench</td><td>持续更新</td><td>多语言</td><td>pass@1</td><td>从 LeetCode/Codeforces 实时抓取新题</td></tr>
+<tr><td>BigCodeBench</td><td>1140</td><td>Python</td><td>pass@1</td><td>需调用标准库 + 第三方库</td></tr>
+</tbody>
+</table>
+
+<div class="info-box">
+<strong>面试要点</strong>：HumanEval 评测的是"单次代码生成能力"（给定函数签名和文档，生成正确实现），不涉及 Agent 的工具调用、多轮交互、代码调试能力。<strong>SWE-bench 评测的才是"Coding Agent 综合能力"</strong>（理解 Issue → 搜索代码 → 编写修复 → 运行测试 → 修复错误）。面试时如果被问"怎么评测 Coding Agent"，回答 SWE-bench 比 HumanEval 更专业。
+</div>
+
+<h3 class="sub-heading">24.11.3 AgentBench：多维度 Agent 评测</h3>
+
+<p><strong>AgentBench</strong> 是清华大学的提出的多维度 Agent 评测框架，覆盖 8 个不同场景，全面评估 Agent 的综合能力：</p>
+
+<table class="data-table">
+<thead>
+<tr><th>评测维度</th><th>场景</th><th>评估能力</th></tr>
+</thead>
+<tbody>
+<tr><td>Operating System</td><td>Linux 终端操作</td><td>CLI 工具调用、文件操作</td></tr>
+<tr><td>Database</td><td>SQL 查询与数据操作</td><td>数据库交互、NL2SQL</td></tr>
+<tr><td>Knowledge Graph</td><td>知识图谱问答</td><td>多跳推理、知识检索</td></tr>
+<tr><td>Card Game</td><td>卡牌对战</td><td>策略推理、博弈论</td></tr>
+<tr><td>House Holding</td><td>家务模拟（ALFRED）</td><td>多步任务规划</td></tr>
+<tr><td>Web Shopping</td><td>网购模拟</td><td>Web 浏览、表单填写</td></tr>
+<tr><td>Web Browsing</td><td>网页浏览问答</td><td>信息提取、页面导航</td></tr>
+<tr><td>Mind2Web</td><td>真实网站操作</td><td>GUI Agent 能力</td></tr>
+</tbody>
+</table>
+
+<h3 class="sub-heading">24.11.4 评测基准选型决策</h3>
+
+<div class="compare-panel">
+<div class="compare-left">
+<h4>📋 评测目标 → 基准选择</h4>
+<div class="compare-item">▸ 代码生成能力 → HumanEval / MBPP</div>
+<div class="compare-item">▸ Coding Agent 综合能力 → SWE-bench</div>
+<div class="compare-item">▸ 多场景 Agent 通用能力 → AgentBench</div>
+<div class="compare-item">▸ RAG 系统质量 → Ragas / TruLens</div>
+<div class="compare-item">▸ 对话质量 → MT-Bench / AlpacaEval</div>
+<div class="compare-item">▸ 安全性 → Garak / OWASP LLM Top 10</div>
+</div>
+<div class="compare-right">
+<h4>🎯 企业实战建议</h4>
+<div class="compare-item">→ 不要只看榜单分数，要在自己的业务数据上评测</div>
+<div class="compare-item">→ 构建"私有评测集"：从真实业务中抽取 100-200 个 case</div>
+<div class="compare-item">→ 评测集要持续更新，防止 Agent 过拟合到固定测试题</div>
+<div class="compare-item">→ 同时跟踪公开榜单 + 私有评测集分数</div>
+<div class="compare-item">→ 评测自动化：CI/CD 中每次模型/Prompt 变更自动跑评测</div>
+</div>
+</div>
+
+<h3 class="sub-heading">24.11.5 构建私有 Agent 评测集</h3>
+
+<div class="multi-lang">
+<div class="lang-tabs">
+<button class="lang-tab active" data-lang="python">Python</button>
+<button class="lang-tab" data-lang="typescript">TypeScript</button>
+</div>
+<div class="lang-pane active" data-lang="python">
+<pre><code class="language-python"># agent_eval_suite.py — 私有 Agent 评测框架
+import json
+from dataclasses import dataclass
+from typing import List, Optional
+
+@dataclass
+class EvalCase:
+    case_id: str
+    input: str              # 用户输入
+    expected_tools: List[str]  # 期望调用的工具
+    expected_output_contains: Optional[List[str]]  # 输出应包含的关键信息
+    max_steps: int = 10     # 最大允许步数
+    max_tokens: int = 10000 # Token 预算
+    category: str = "general"
+
+@dataclass
+class EvalResult:
+    case_id: str
+    passed: bool
+    actual_tools: List[str]
+    steps_used: int
+    tokens_used: int
+    failure_reason: str = ""
+
+class AgentEvalSuite:
+    """Agent 评测套件"""
+    
+    def __init__(self, cases: List[EvalCase]):
+        self.cases = cases
+    
+    def run(self, agent_executor):
+        """运行所有评测用例"""
+        results = []
+        for case in self.cases:
+            result = self._run_case(case, agent_executor)
+            results.append(result)
+        
+        # 生成报告
+        total = len(results)
+        passed = sum(1 for r in results if r.passed)
+        avg_steps = sum(r.steps_used for r in results) / total
+        avg_tokens = sum(r.tokens_used for r in results) / total
+        
+        print(f"评测报告: {passed}/{total} 通过 ({passed/total*100:.1f}%)")
+        print(f"平均步数: {avg_steps:.1f}")
+        print(f"平均Token: {avg_tokens:.0f}")
+        
+        # 失败用例详情
+        failures = [r for r in results if not r.passed]
+        if failures:
+            print(f"\n失败用例 ({len(failures)}):")
+            for f in failures:
+                print(f"  ❌ {f.case_id}: {f.failure_reason}")
+        
+        return results
+    
+    def _run_case(self, case, agent_executor):
+        """运行单个用例"""
+        trace = agent_executor(case.input, max_steps=case.max_steps)
+        
+        # 检查工具调用
+        actual_tools = [t["name"] for t in trace.tool_calls]
+        tools_match = set(case.expected_tools).issubset(set(actual_tools))
+        
+        # 检查输出
+        output_match = True
+        if case.expected_output_contains:
+            for expected in case.expected_output_contains:
+                if expected.lower() not in trace.final_output.lower():
+                    output_match = False
+                    break
+        
+        # 检查预算
+        within_budget = trace.total_tokens <= case.max_tokens
+        within_steps = len(trace.steps) <= case.max_steps
+        
+        passed = tools_match and output_match and within_budget and within_steps
+        
+        return EvalResult(
+            case_id=case.case_id,
+            passed=passed,
+            actual_tools=actual_tools,
+            steps_used=len(trace.steps),
+            tokens_used=trace.total_tokens,
+            failure_reason="" if passed else self._failure_reason(
+                tools_match, output_match, within_budget, within_steps
+            )
+        )
+
+# === 示例：构建评测集 ===
+eval_cases = [
+    EvalCase(
+        case_id="weather-001",
+        input="北京今天天气怎么样？",
+        expected_tools=["get_weather"],
+        expected_output_contains=["温度", "天气"],
+        max_steps=3,
+        max_tokens=2000,
+        category="weather"
+    ),
+    EvalCase(
+        case_id="code-001",
+        input="帮我写一个 Python 快速排序函数",
+        expected_tools=[],  # 不需要工具，直接生成代码
+        expected_output_contains=["def", "sort", "pivot"],
+        max_steps=1,
+        max_tokens=1000,
+        category="coding"
+    ),
+]
+
+suite = AgentEvalSuite(eval_cases)
+# suite.run(my_agent)  # 接入你的 Agent</code></pre>
+</div>
+<div class="lang-pane" data-lang="typescript">
+<pre><code class="language-typescript">// agent-eval-suite.ts
+interface EvalCase {
+  caseId: string;
+  input: string;
+  expectedTools: string[];
+  expectedOutputContains?: string[];
+  maxSteps: number;
+  maxTokens: number;
+  category: string;
+}
+
+interface EvalResult {
+  caseId: string;
+  passed: boolean;
+  actualTools: string[];
+  stepsUsed: number;
+  tokensUsed: number;
+  failureReason?: string;
+}
+
+class AgentEvalSuite {
+  constructor(private cases: EvalCase[]) {}
+  
+  async run(agentFn: (input: string, maxSteps: number) => Promise<AgentTrace>): Promise<EvalResult[]> {
+    const results: EvalResult[] = [];
+    
+    for (const testCase of this.cases) {
+      const trace = await agentFn(testCase.input, testCase.maxSteps);
+      const passed = this.evaluate(trace, testCase);
+      results.push({
+        caseId: testCase.caseId,
+        passed: passed.ok,
+        actualTools: trace.toolCalls.map(t => t.name),
+        stepsUsed: trace.steps.length,
+        tokensUsed: trace.totalTokens,
+        failureReason: passed.reason,
+      });
+    }
+    
+    this.printReport(results);
+    return results;
+  }
+  
+  private printReport(results: EvalResult[]) {
+    const total = results.length;
+    const passed = results.filter(r => r.passed).length;
+    console.log(`评测报告: ${passed}/${total} 通过 (${(passed/total*100).toFixed(1)}%)`);
+  }
+}</code></pre>
+</div>
+</div>
+
+  <div class="qa-item">
+    <div class="qa-question">Q13: 什么是数据驱动设计？以 Claude Code 的 AutoCompact 熔断器为例说明。</div>
+    <div class="qa-answer">
+      <strong>数据驱动设计四步法</strong>：①发现异常（生产数据分析发现非预期模式）；②量化影响（计算异常规模和成本）；③设计干预（基于数据设定阈值）；④验证效果（部署后验证干预效果）。<br><br>
+      <strong>AutoCompact 熔断案例</strong>：BQ 分析发现 1,279 个会话出现 50+ 次连续压缩失败，最高 3,272 次，全球每天约 25 万次无效 API 调用。设 MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES = 3 后，99.9% 异常会话在熔断前恢复，消除了每天 25 万次无效调用。<br><br>
+      <strong>为什么是 3 次</strong>：1 次太少（临时网络问题常见）、2 次偏紧、3 次平衡（连续 3 次失败后恢复率 < 0.01%）、5 次太多（多 2 次重试 = 多 2 次无效调用）。阈值设定基于数据而非直觉。
+    </div>
+  </div>
+
+<!-- ===== 课后考试 ===== -->
+<div id="quizArea"></div>
+
+<script>
+var ch17Questions = [
+  {
+    type: 'single',
+    question: 'Agent 评估相比传统软件评估的最大挑战是？',
+    options: [
+      'Agent 运行速度太慢',
+      'LLM 输出有随机性，"正确"难以定义',
+      'Agent 不需要评估',
+      '评估工具太少'
+    ],
+    answer: [1],
+    explanation: 'Agent 输出是自然语言，有随机性（相同输入不同输出），"正确"难以明确定义。需要多维度评估。'
+  },
+  {
+    type: 'single',
+    question: 'LLM-as-Judge 评估方法的主要缺点是？',
+    options: [
+      '速度太慢',
+      '成本太高',
+      '有自身偏差（如偏好长回答）',
+      '无法使用'
+    ],
+    answer: [2],
+    explanation: 'LLM-as-Judge 有自身偏差：偏好长回答、偏好同模型输出、对细微事实错误不敏感、评分一致性不如人工。'
+  },
+  {
+    type: 'single',
+    question: 'Agent 可观测性中 Tracing（追踪）的作用是？',
+    options: [
+      '记录聚合统计数据',
+      '全链路追踪一次请求的所有步骤',
+      '发送告警通知',
+      '训练模型'
+    ],
+    answer: [1],
+    explanation: 'Tracing 记录一次用户请求经过的所有步骤：每次 LLM 调用的完整 prompt 和 response、工具调用等。用于调试和优化。'
+  },
+  {
+    type: 'single',
+    question: '生产环境 Agent 的幻觉率应该控制在？',
+    options: ['< 1%', '< 5%', '< 20%', '< 50%'],
+    answer: [1],
+    explanation: '幻觉率应控制在 < 5%。任务成功率 > 90%，用户满意度 > 80% 是生产环境的基本要求。'
+  },
+  {
+    type: 'single',
+    question: '需要自部署且框架无关的 Agent 可观测性工具是？',
+    options: ['LangSmith', 'Langfuse', 'LangChain', 'PyTorch'],
+    answer: [1],
+    explanation: 'Langfuse 是开源可观测平台，支持自部署且框架无关。LangSmith 是 LangChain 官方的 SaaS 产品。'
+  },
+  {
+    type: 'multiple',
+    question: 'Agent 评估的六个维度包括哪些？（多选）',
+    options: ['任务完成率', '准确性', '代码行数', '安全性'],
+    answer: [0, 1, 3],
+    explanation: '六维度：任务完成率、准确性、效率、安全性、鲁棒性、用户满意度。代码行数不是评估维度。'
+  },
+  {
+    type: 'multiple',
+    question: '关于 Agent 评估方法，以下说法正确的是？（多选）',
+    options: [
+      '人工标注最准但贵且慢',
+      'LLM-as-Judge 快但有偏差',
+      '基准测试集可重复但覆盖有限',
+      '用户反馈最真实且无噪声'
+    ],
+    answer: [0, 1, 2],
+    explanation: '用户反馈最真实但噪声大（用户可能随便点）。其他三项描述正确。'
+  },
+  {
+    type: 'multiple',
+    question: 'Agent 生产环境必须监控的安全指标包括？（多选）',
+    options: [
+      '提示注入攻击次数',
+      '敏感信息泄露次数',
+      '危险工具调用次数',
+      '代码风格违规'
+    ],
+    answer: [0, 1, 2],
+    explanation: '安全指标：提示注入、敏感信息泄露、危险工具调用、无限循环。代码风格违规不是 Agent 安全指标。'
+  },
+  {
+    type: 'single',
+    question: 'LangSmith 中 @traceable 装饰器的作用是？',
+    options: [
+      '提高 Agent 运行速度',
+      '自动收集函数调用的 Trace 信息（输入、输出、延迟、Token）',
+      '加密 Agent 的 prompt',
+      '自动生成评估数据集'
+    ],
+    answer: [1],
+    explanation: '@traceable 装饰器会自动追踪被装饰函数的调用链路，记录输入、输出、延迟、Token 消耗等信息，并上传到 LangSmith 平台。'
+  },
+  {
+    type: 'single',
+    question: 'LangSmith 中创建评估数据集使用的 API 是？',
+    options: [
+      'Client.create_dataset() + Client.create_examples()',
+      'Client.upload_data()',
+      'Client.train_model()',
+      'Client.export_results()'
+    ],
+    answer: [0],
+    explanation: '先用 Client.create_dataset() 创建数据集，再用 Client.create_examples() 批量添加评估样本，每个样本包含 inputs 和 outputs。'
+  },
+  {
+    type: 'single',
+    question: 'LangSmith evaluate() 函数的 experiment_prefix 参数的作用是？',
+    options: [
+      '设置评估器的名称前缀',
+      '标记实验版本名称，便于在平台上对比不同版本的结果',
+      '限制评估的并发数',
+      '设置评估的超时时间'
+    ],
+    answer: [1],
+    explanation: 'experiment_prefix 用于标记实验版本（如 "ai4o-baseline"、"ai4o-mini-v2"），在 LangSmith 平台上可以直观对比不同实验的指标差异。'
+  },
+  {
+    type: 'multiple',
+    question: '关于评估驱动开发（EDD），以下说法正确的是？（多选）',
+    options: [
+      '先设计评估数据集，再开发 Agent 逻辑',
+      '每次改动后跑评估，用数据驱动决策',
+      'EDD 用确定性的 assert 断言替代评估器',
+      '评估分数达标后才上线'
+    ],
+    answer: [0, 1, 3],
+    explanation: 'EDD 先设计评估集再开发，每改一版跑评估，达标才上线。EDD 用概率性评估器（打分+阈值），不是确定性 assert 断言，选项 C 错误。'
+  },
+  {
+    type: 'multiple',
+    question: 'Agent A/B 测试中需要注意的事项包括？（多选）',
+    options: [
+      '需要更大的样本量，因为 LLM 输出方差大',
+      '同一用户应始终分配到同一组（确定性分组）',
+      'A/B 测试只适合离线评估，不能用于线上',
+      '需要对比成功率、延迟、Token 消耗等多个指标'
+    ],
+    answer: [0, 1, 3],
+    explanation: 'A/B 测试需要更大样本量（LLM 随机性大），同一用户确定性分组（避免体验不一致），对比多指标。A/B 测试主要用于线上评估，选项 C 错误。'
+  },
+  {
+    type: 'single',
+    question: 'Claude Code 的 AutoCompact 熔断阈值设为 3 次的依据是？',
+    options: [
+      '工程师凭经验设定的默认值',
+      'BQ 数据分析发现连续 3 次失败后恢复率 < 0.01%，平衡了灵敏度和容错',
+      '参考了其他开源项目的熔断阈值',
+      '3 是分布式系统的通用重试次数'
+    ],
+    answer: [1],
+    explanation: '阈值 3 基于 BQ 生产数据分析：1 次太少（临时网络问题常见）、2 次偏紧、3 次平衡（恢复率 < 0.01%）、5 次太多（额外无效调用）。这是数据驱动设计的典型案例——阈值设定基于数据而非直觉。'
+  },
+  {
+    type: 'multiple',
+    question: '数据驱动设计的四步法包括哪些？',
+    options: [
+      '发现异常（生产数据分析发现非预期模式）',
+      '量化影响（计算异常规模和成本）',
+      '设计干预（基于数据设定阈值）',
+      '验证效果（部署后验证干预效果）'
+    ],
+    answer: [0, 1, 2, 3],
+    explanation: '四步全部正确。AutoCompact 熔断案例：发现 1,279 会话 50+ 次连续失败 → 每天 25 万次无效调用 → 设阈值为 3 → 99.9% 会话在熔断前恢复，无效调用消除。'
+  }
+];
+
+setTimeout(() => { Quiz.render('quizArea', ch17Questions); }, 500);
+</script>

@@ -13,8 +13,8 @@ actions:
   - text: 26 关场景实验室
     link: /agent-lab/studio.md
     type: secondary
-  - text: Java 大模型面试专题
-    link: /java-llm-interview/00-overview.md
+  - text: Java 后端面试题库
+    link: /java-interview/00-overview.md
     type: secondary
   - text: 数据结构与网络
     link: /data-structures/00-overview.md
@@ -25,8 +25,8 @@ features:
     details: 独立零基础编程入门：环境搭建、语法、异步网络、面向对象、Pandas 表格处理与 Git 协作，支持网页直接运行 Python。
   - title: AI Agent 通识教程 + 26 关 ToyAgent 场景实验室
     details: 完整集成 29 章可视化 AI Agent 通识教程（111 交互动画 + 面试题库 + 模拟考试）与 26 关 ToyAgent 场景实验室（3D 学习地图 + 五语言源码 + 浏览器直跑）。
-  - title: Java 大模型应用开发面试专题（全 9 讲）
-    details: 专为 Java 后端转 AI 应用开发打造：JDK 21 虚拟线程/SSE、Spring AI/LangChain4j、企业级 RAG 权限隔离、MCP/HIL、4 大系统设计与 50 题速刷。
+  - title: Java 后端高频面试题库（全 10 篇）
+    details: 标准 Java 后端全套八股文与系统设计：基础/集合/JUC 并发/JVM/Spring/MySQL/Redis/MQ 与分布式/10 大系统设计场景题 + 100 题考前速刷。
   - title: 计算机基础双必修（28 讲）
     details: 《图解数据结构与算法》（15 讲，交互步进动画 + 在线跑 Python）与《计算机网络零基础完整课》（13 讲，从网线宽带/二进制到 TCP/HTTP3/抓包）。
   - title: 通识与逻辑思维（重译精讲）

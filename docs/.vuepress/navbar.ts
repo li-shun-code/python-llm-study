@@ -10,23 +10,23 @@ export default navbar([
     link: "/python-basics/01-setup-and-first-code",
   },
   {
-    text: "Java",
+    text: "Java 面试",
     children: [
       {
-        text: "☕ Java 大模型应用开发面试专题（全 9 讲）",
-        link: "/java-llm-interview/00-overview",
+        text: "☕ Java 后端高频面试题库（全 10 篇）",
+        link: "/java-interview/00-overview",
       },
       {
-        text: "🧱 Java 核心与 Spring AI 框架（01~03）",
-        link: "/java-llm-interview/01-java-core-and-concurrency",
+        text: "🧱 Java 基础 / 集合 / JUC / JVM（01~04）",
+        link: "/java-interview/01-java-basics",
       },
       {
-        text: "🔍 企业级 RAG / Agent / MCP（04~06）",
-        link: "/java-llm-interview/04-rag-architecture-in-java",
+        text: "⚙️ Spring / MySQL / Redis（05~07）",
+        link: "/java-interview/05-spring-springboot",
       },
       {
-        text: "🎯 系统设计与 50 题速刷（07~08）",
-        link: "/java-llm-interview/07-system-design-scenarios",
+        text: "🚀 MQ / 分布式 / 系统设计 / 100 题速刷（08~10）",
+        link: "/java-interview/08-mq-microservices",
       },
     ],
   },

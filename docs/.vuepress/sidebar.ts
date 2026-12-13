@@ -277,39 +277,41 @@ export default sidebar({
     },
   ],
 
-  // 分区 10：Java 大模型应用开发面试专题（导读 + 8 讲）
-  "/java-llm-interview/": [
+  // 分区 10：Java 后端高频面试题库（导读 + 10 篇）
+  "/java-interview/": [
     {
-      text: "面试导读与通关地图",
+      text: "导读与刷题路线",
       collapsible: false,
       children: [
         "00-overview.md",
       ],
     },
     {
-      text: "一 · Java 底座与 AI 框架（01~03）",
+      text: "一 · Java 语言核心与虚拟机（01~04）",
       collapsible: false,
       children: [
-        "01-java-core-and-concurrency.md",
-        "02-spring-boot-middleware-for-ai.md",
-        "03-java-ai-frameworks.md",
+        "01-java-basics.md",
+        "02-collections.md",
+        "03-concurrency-juc.md",
+        "04-jvm.md",
       ],
     },
     {
-      text: "二 · RAG、Agent 与生产治理（04~06）",
+      text: "二 · 主流框架与数据存储（05~07）",
       collapsible: false,
       children: [
-        "04-rag-architecture-in-java.md",
-        "05-agent-mcp-and-workflow.md",
-        "06-production-stability-cost-security.md",
+        "05-spring-springboot.md",
+        "06-mysql.md",
+        "07-redis.md",
       ],
     },
     {
-      text: "三 · 系统设计与面试冲刺（07~08）",
+      text: "三 · 分布式、系统设计与速刷（08~10）",
       collapsible: false,
       children: [
-        "07-system-design-scenarios.md",
-        "08-resume-projects-and-mock-qa.md",
+        "08-mq-microservices.md",
+        "09-system-design-scenarios.md",
+        "10-rapid-review-100.md",
       ],
     },
   ],

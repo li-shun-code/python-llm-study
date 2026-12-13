@@ -45,6 +45,9 @@ export default hopeTheme({
       },
       langs: [
         "python",
+        "java",
+        "xml",
+        "properties",
         "bash",
         "shell",
         "json",

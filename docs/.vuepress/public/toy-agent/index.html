@@ -38,21 +38,8 @@
         </div>
     </aside>
 
-    <!-- ==================== 中间：文章解读 ==================== -->
-    <aside class="article-panel" id="articlePanel">
-        <div class="article-head">
-            <div class="article-head-left">
-                <span class="article-tag">📖 原理文章</span>
-                <span class="src-links" id="srcLinks"><!-- 五语言源码链接由 app.js 按场景渲染 --></span>
-            </div>
-            <button class="btn ghost only-mobile" id="closeArticle">收起</button>
-        </div>
-        <article class="article-body" id="articleBody"><!-- 文章由 app.js 渲染 --></article>
-    </aside>
-
-    <!-- ==================== 右侧：对话测试区 ==================== -->
-    <main class="main" id="mainPanel">
-        <div class="panel-resizer" id="panelResizer" title="拖动调整宽度，双击复位"><span class="grip"></span></div>
+    <!-- ==================== 中间：对话测试区 ==================== -->
+    <main class="main">
         <header class="main-header">
             <button class="btn icon-btn only-mobile" id="toggleSidebar" title="场景目录">☰</button>
             <div class="scenario-title">
@@ -63,7 +50,11 @@
                 </div>
             </div>
             <div class="header-actions">
-                <button class="btn ghost" id="resetBtn" title="清空场景内部状态（记忆等）">重置</button>
+                <div class="mode-switch" id="modeSwitch" role="tablist" title="切换对话学教程或场景实操模式">
+                    <button class="mode-btn active" data-mode="tutor" type="button">🎓 对话学教程</button>
+                    <button class="mode-btn" data-mode="lab" type="button">🧪 场景实操</button>
+                </div>
+                <button class="btn ghost" id="resetBtn" title="清空当前对话与场景状态">重置</button>
                 <button class="btn ghost only-mobile" id="toggleArticle">文章</button>
             </div>
         </header>
@@ -79,6 +70,19 @@
             </div>
         </footer>
     </main>
+
+    <!-- ==================== 右侧：文章解读 ==================== -->
+    <aside class="article-panel" id="articlePanel">
+        <div class="panel-resizer" id="panelResizer" title="拖动调整宽度，双击复位"><span class="grip"></span></div>
+        <div class="article-head">
+            <div class="article-head-left">
+                <span class="article-tag">📖 原理文章</span>
+                <span class="src-links" id="srcLinks"><!-- 五语言源码链接由 app.js 按场景渲染 --></span>
+            </div>
+            <button class="btn ghost only-mobile" id="closeArticle">收起</button>
+        </div>
+        <article class="article-body" id="articleBody"><!-- 文章由 app.js 渲染 --></article>
+    </aside>
 
 </div>
 

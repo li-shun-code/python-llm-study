@@ -6,6 +6,7 @@
 import { MockChatModel } from './llm/mock-chat-model.js';
 import { OpenAiChatModel } from './llm/open-ai-chat-model.js';
 import * as Message from './llm/message.js';
+import { TutorialTutorAgent } from './agents/tutorialTutorAgent.js';
 
 const SCENARIO_LOADERS = {
     step01: () => import('./agents/step01ChatAgent.js'),
@@ -76,8 +77,34 @@ async function getOrCreateAgent(scopeId, stepId, modelCfg) {
     return instance;
 }
 
+function isRealModelCfg(modelCfg) {
+    return Boolean(modelCfg && !modelCfg.mock && modelCfg.baseUrl && modelCfg.model && (modelCfg.apiKey || isLocalBaseUrl(modelCfg.baseUrl)));
+}
+
+function getOrCreateTutorAgent(scopeId, stepId, modelCfg) {
+    const mKey = modelKeyOf(modelCfg);
+    const cacheKey = `${scopeId}::tutor::${stepId}::${mKey}`;
+    if (agentCache.has(cacheKey)) {
+        return agentCache.get(cacheKey);
+    }
+    const real = isRealModelCfg(modelCfg);
+    const model = real ? buildModel(stepId, modelCfg) : null;
+    const instance = new TutorialTutorAgent(model, stepId, real);
+    agentCache.set(cacheKey, instance);
+    return instance;
+}
+
 function resetAgents(scopeId, stepId) {
     const prefix = `${scopeId}::${stepId}::`;
+    for (const [k, agent] of agentCache.entries()) {
+        if (k.startsWith(prefix)) {
+            if (typeof agent.reset === 'function') agent.reset();
+        }
+    }
+}
+
+function resetTutorAgents(scopeId, stepId) {
+    const prefix = `${scopeId}::tutor::${stepId}::`;
     for (const [k, agent] of agentCache.entries()) {
         if (k.startsWith(prefix)) {
             if (typeof agent.reset === 'function') agent.reset();
@@ -126,6 +153,39 @@ async function handleApiRequest(urlStr, init = {}) {
         }
     }
 
+    const tutorChatMatch = clean.match(/^api\/tutor\/([a-z0-9-]+)\/chat$/i);
+    if (tutorChatMatch && method === 'POST') {
+        const stepId = tutorChatMatch[1];
+        try {
+            const payload = JSON.parse(init.body || '{}');
+            const message = String(payload.message || '').trim();
+            const agent = getOrCreateTutorAgent(scopeId, stepId, payload.model);
+            const start = performance.now();
+            const answer = await agent.chat(message);
+            const ms = Math.max(1, Math.round(performance.now() - start));
+            const trace = typeof agent.trace === 'function' ? agent.trace() : [];
+            return jsonResponse({
+                id: stepId,
+                name: typeof agent.name === 'function' ? agent.name() : stepId,
+                answer,
+                trace,
+                ms,
+            });
+        } catch (e) {
+            const msg = e && e.message ? e.message : String(e);
+            const hint = /Failed to fetch|NetworkError|Load failed/i.test(msg)
+                ? '（请求被浏览器拦截，如使用本地模型请开启 CORS 允许当前站点并放行 OPTIONS 预检）'
+                : '';
+            return jsonResponse({ error: msg + hint }, 500);
+        }
+    }
+
+    const tutorResetMatch = clean.match(/^api\/tutor\/([a-z0-9-]+)\/reset$/i);
+    if (tutorResetMatch && method === 'POST') {
+        resetTutorAgents(scopeId, tutorResetMatch[1]);
+        return jsonResponse({ ok: true });
+    }
+
     const chatMatch = clean.match(/^api\/([a-z0-9-]+)\/chat$/i);
     if (chatMatch && method === 'POST') {
         const stepId = chatMatch[1];
@@ -169,7 +229,7 @@ async function handleApiRequest(urlStr, init = {}) {
 const nativeFetch = window.fetch.bind(window);
 window.fetch = function (input, init) {
     const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
-    if (/^api\//.test(urlStr) || /\/api\/(config|model|step)/.test(urlStr)) {
+    if (/^api\//.test(urlStr) || /\/api\/(config|model|step|tutor)/.test(urlStr)) {
         const apiPart = urlStr.includes('api/') ? urlStr.slice(urlStr.indexOf('api/')) : urlStr;
         return handleApiRequest(apiPart, init);
     }

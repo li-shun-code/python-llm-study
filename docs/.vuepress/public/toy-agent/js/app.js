@@ -31,8 +31,8 @@
 
   // ============================================================ 右侧面板拖拽调宽
 
-  const ARTICLE_W_KEY = "toyagent-right-w";
-  const ARTICLE_W_MIN = 360, ARTICLE_W_MAX = 820, ARTICLE_W_DEFAULT = 480;
+  const ARTICLE_W_KEY = "toyagent-article-w";
+  const ARTICLE_W_MIN = 320, ARTICLE_W_MAX = 760, ARTICLE_W_DEFAULT = 420;
 
   function setArticleW(w, save) {
     w = Math.max(ARTICLE_W_MIN, Math.min(ARTICLE_W_MAX, Math.round(w)));
@@ -52,7 +52,7 @@
 
   function initResizer() {
     const resizer = $("#panelResizer");
-    const panel = $("#mainPanel");
+    const panel = $("#articlePanel");
     if (!resizer || !panel) return;
 
     let dragging = false, startX = 0, startW = 0;
@@ -83,7 +83,7 @@
     // 双击复位
     resizer.addEventListener("dblclick", () => {
       setArticleW(ARTICLE_W_DEFAULT, true);
-      toast("右侧对话面板宽度已复位", "ok");
+      toast("文章面板宽度已复位", "ok");
     });
   }
 
@@ -97,6 +97,40 @@
   const modelModal = $("#modelModal");
 
   let currentId = "home";
+
+  // ============================================================ 学习模式：对话学教程（tutor） / 场景实操（lab）
+
+  const MODE_KEY = "toyagent-chat-mode";
+  let chatMode = (function () {
+    try {
+      const m = localStorage.getItem(MODE_KEY);
+      return m === "lab" || m === "tutor" ? m : "tutor";
+    } catch (e) { return "tutor"; }
+  })();
+
+  function getTutorSamples(id) {
+    if (id === "home") {
+      return [
+        "🎓 带我规划 26 关学习路线",
+        "💡 用大白话讲清什么是 AI Agent",
+        "🔍 ReAct、工具调用、MCP 有什么区别？",
+        "📝 出 2 道入门自测看看从哪关开始"
+      ];
+    }
+    return [
+      "🎓 带我一步步学会这一课",
+      "💻 逐行讲懂这节的核心代码",
+      "💡 大白话讲核心原理与易错点",
+      "📝 出 2 道题考考我是否掌握",
+      "📋 总结这节的面试考点与笔记"
+    ];
+  }
+
+  function syncModeButtons() {
+    document.querySelectorAll("#modeSwitch .mode-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mode === chatMode);
+    });
+  }
 
   // ============================================================ 代码高亮
 
@@ -368,24 +402,12 @@
     // 本场景源码直达链接：五个语言仓库对应章节（Java 为原始实现，其余为等价移植）
     renderSrcLinks(id, meta);
 
-    // 示例问题
-    const samples = $("#samples");
-    samples.innerHTML = "";
-    meta.samples.forEach((q) => {
-      const chip = document.createElement("span");
-      chip.className = "sample-chip";
-      chip.textContent = q;
-      chip.addEventListener("click", () => {
-        input.value = q;
-        send();
-      });
-      samples.appendChild(chip);
-    });
+    // 示例问题（按模式切换：对话学教程 vs 场景实操）
+    renderSamples(id, meta);
 
-    resetBtn.style.display = id === "home" ? "none" : "";
-    input.placeholder = id === "home"
-      ? "在左侧选择一个场景后即可对话"
-      : "输入消息，Enter 发送，Shift+Enter 换行";
+    resetBtn.style.display = (id === "home" && chatMode === "lab") ? "none" : "";
+    updateInputPlaceholder(id, meta);
+    syncModeButtons();
 
     // 右侧文章
     const chips = article.chapters.length
@@ -404,6 +426,34 @@
     renderChatHome();
   }
 
+  function renderSamples(id, meta) {
+    const samples = $("#samples");
+    samples.innerHTML = "";
+    const list = chatMode === "tutor" ? getTutorSamples(id) : (meta.samples || []);
+    list.forEach((q) => {
+      const chip = document.createElement("span");
+      chip.className = "sample-chip";
+      chip.textContent = q;
+      chip.addEventListener("click", () => {
+        input.value = q;
+        send();
+      });
+      samples.appendChild(chip);
+    });
+  }
+
+  function updateInputPlaceholder(id, meta) {
+    if (chatMode === "tutor") {
+      input.placeholder = id === "home"
+        ? "基于全部 26 关教程资料提问（如：怎么规划学习路线？），Enter 发送"
+        : "围绕左侧《" + meta.title + "》教程资料提问或回复导师，Enter 发送";
+    } else {
+      input.placeholder = id === "home"
+        ? "请先在左侧选择一个场景，或切换到「🎓 对话学教程」直接提问"
+        : "输入消息测试当前场景智能体，Enter 发送，Shift+Enter 换行";
+    }
+  }
+
   // ============================================================ 中间内容渲染
 
   function renderChatHome() {
@@ -413,10 +463,17 @@
     } else {
       const div = document.createElement("div");
       div.className = "welcome";
-      div.innerHTML =
-        '<div class="big-emoji">💬</div>' +
-        "<h3>" + $("#stepTitle").textContent + "</h3>" +
-        "<p>点击上方示例问题，或在下方输入消息，观察每次回答附带的执行轨迹时间线。</p>";
+      if (chatMode === "tutor") {
+        div.innerHTML =
+          '<div class="big-emoji">🎓</div>' +
+          "<h3>对话学习：" + $("#stepTitle").textContent + "</h3>" +
+          "<p>已将左侧选中教程的完整原理与源码载入为学习资料。点击下方快捷提问或直接输入问题，通过互动对话一步步学透本课；也可随时在顶部切回「🧪 场景实操」运行实时 Demo。</p>";
+      } else {
+        div.innerHTML =
+          '<div class="big-emoji">💬</div>' +
+          "<h3>" + $("#stepTitle").textContent + "</h3>" +
+          "<p>点击下方示例问题，或在输入框发送消息，观察每次回答附带的执行轨迹时间线与 Mermaid 流程图。</p>";
+      }
       chatArea.appendChild(div);
     }
   }
@@ -1006,8 +1063,9 @@
 
   async function send() {
     const text = input.value.trim();
-    if (!text || busy || currentId === "home") {
-      if (currentId === "home" && text) toast("请先在左侧选择一个场景", "");
+    if (!text || busy) return;
+    if (chatMode === "lab" && currentId === "home") {
+      toast("场景实操请先在左侧选择一关，或切到「🎓 对话学教程」直接提问", "");
       return;
     }
     busy = true;
@@ -1018,8 +1076,12 @@
     addMsg("user", text);
     const typing = addTyping();
 
+    const endpoint = chatMode === "tutor"
+      ? "api/tutor/" + currentId + "/chat"
+      : "api/" + currentId + "/chat";
+
     try {
-      const resp = await fetch("api/" + currentId + "/chat", {
+      const resp = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Scope-Id": scopeId() },
         body: JSON.stringify({ message: text, model: readLocalModelCfg() || undefined })
@@ -1034,7 +1096,7 @@
       }
     } catch (e) {
       typing.remove();
-      addMsg("agent", "网络异常：无法连接 ToyAgent 服务，请确认 Java 服务已启动。", true);
+      addMsg("agent", "请求失败：" + (e && e.message ? e.message : "请检查模型配置或网络连接"), true);
     } finally {
       busy = false;
       sendBtn.disabled = false;
@@ -1043,13 +1105,16 @@
   }
 
   async function reset() {
-    if (currentId === "home") return;
+    if (chatMode === "lab" && currentId === "home") return;
+    const endpoint = chatMode === "tutor"
+      ? "api/tutor/" + currentId + "/reset"
+      : "api/" + currentId + "/reset";
     try {
-      await fetch("api/" + currentId + "/reset", { method: "POST", headers: { "X-Scope-Id": scopeId() } });
+      await fetch(endpoint, { method: "POST", headers: { "X-Scope-Id": scopeId() } });
       renderChatHome();
-      toast("场景状态已重置（记忆、历史已清空）", "ok");
+      toast(chatMode === "tutor" ? "本课对话学习记录已清空" : "场景状态已重置（记忆、历史已清空）", "ok");
     } catch (e) {
-      toast("重置失败，请确认服务已启动", "err");
+      toast("重置失败", "err");
     }
   }
 
@@ -1226,6 +1291,23 @@
   $("#testModelBtn").addEventListener("click", testModel);
   $("#saveModelBtn").addEventListener("click", saveModel);
   $("#useMockBtn").addEventListener("click", useMock);
+
+  // 模式切换（对话学教程 / 场景实操）
+  document.querySelectorAll("#modeSwitch .mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextMode = btn.dataset.mode;
+      if (nextMode === chatMode) return;
+      chatMode = nextMode;
+      try { localStorage.setItem(MODE_KEY, chatMode); } catch (e) { /* 忽略 */ }
+      const meta = SCENARIOS.find((s) => s.id === currentId) || SCENARIOS[0];
+      syncModeButtons();
+      renderSamples(currentId, meta);
+      updateInputPlaceholder(currentId, meta);
+      resetBtn.style.display = (currentId === "home" && chatMode === "lab") ? "none" : "";
+      renderChatHome();
+      toast(chatMode === "tutor" ? "已切换为「对话学教程」：以左侧资料为教材互动学习" : "已切换为「场景实操」：运行当前关卡智能体 Demo", "ok");
+    });
+  });
 
   // 主题切换（记忆到 localStorage，applyTheme 已在顶部初始化）
   document.querySelectorAll(".theme-dot").forEach((d) => {

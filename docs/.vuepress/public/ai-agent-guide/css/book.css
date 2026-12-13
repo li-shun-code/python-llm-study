@@ -420,19 +420,14 @@ body {
 .content-header {
   position: sticky;
   top: 0;
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
   padding: var(--space-md) var(--space-xl);
   display: flex;
   align-items: center;
   justify-content: space-between;
   z-index: 10;
-  backdrop-filter: blur(12px);
   border-radius: var(--radius-lg) 0 0 0;
-}
-
-[data-theme="dark"] .content-header {
-  background: rgba(30, 41, 59, 0.85);
 }
 
 .content-header .breadcrumb {
@@ -2407,7 +2402,6 @@ p {
   align-items: center;
   justify-content: center;
   z-index: 100;
-  backdrop-filter: blur(8px);
 }
 
 .modal-overlay.show {
@@ -2641,7 +2635,6 @@ p {
   font-family: var(--font-sans);
   cursor: pointer;
   transition: var(--transition);
-  backdrop-filter: blur(4px);
 }
 .copy-code-btn:hover {
   background: rgba(255, 255, 255, 0.15);
@@ -4309,15 +4302,10 @@ pre .kw { color: #ff7b72; }        /* 关键字 */
   max-width: var(--content-max);
 }
 
-/* 吸顶时增加阴影和背景毛玻璃效果，视觉分隔更清晰 */
+/* 吸顶时增加阴影，纯实心背景分隔更清晰 */
 .chapter-tabs-nav.is-stuck {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-  backdrop-filter: blur(8px);
-  background: rgba(255, 255, 255, 0.92);
-}
-
-[data-theme="dark"] .chapter-tabs-nav.is-stuck {
-  background: rgba(30, 41, 59, 0.92);
+  background: var(--color-surface);
 }
 
 /* 单个 Tab 按钮 */

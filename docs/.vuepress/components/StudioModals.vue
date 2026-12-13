@@ -256,7 +256,6 @@ function onFilePick(e: Event) {
   inset: 0;
   z-index: 90;
   background: rgba(15, 23, 42, 0.48);
-  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;

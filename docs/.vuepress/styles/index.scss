@@ -19,6 +19,14 @@ body {
   overflow-x: clip;
 }
 
+// 全局禁用毛玻璃/背景虚化效果，确保任何主题组件、弹层、下拉均不出现虚拟化玻璃效果
+*,
+*::before,
+*::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 // 顶部导航栏：100% 纯实心白底（彻底去除毛玻璃模糊效果）+ 极简呼吸感排版
 .vp-navbar {
   background: #ffffff !important;

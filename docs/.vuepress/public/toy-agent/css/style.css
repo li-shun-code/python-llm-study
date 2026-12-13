@@ -283,8 +283,7 @@ body {
     height: 64px;
     padding: 0 24px;
     flex-shrink: 0;
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(8px);
+    background: var(--bg);
     border-bottom: 1px solid var(--line);
 }
 
@@ -1451,7 +1450,6 @@ body {
     position: fixed;
     inset: 0;
     background: rgba(46, 38, 27, .4);
-    backdrop-filter: blur(3px);
     display: flex;
     align-items: center;
     justify-content: center;

@@ -2482,8 +2482,8 @@ const App = {
         <div style="margin-top:20px;display:flex;gap:12px;justify-content:center;">
           <button onclick="document.getElementById('posterModal').remove()" style="
             padding:12px 28px;border:1px solid rgba(255,255,255,0.2);border-radius:12px;
-            background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.8);cursor:pointer;
-            font-size:15px;backdrop-filter:blur(10px);" onmouseover="this.style.background='rgba(255,255,255,0.1)'" onmouseout="this.style.background='rgba(255,255,255,0.05)'">关闭</button>
+            background:#1f2937;color:rgba(255,255,255,0.9);cursor:pointer;
+            font-size:15px;" onmouseover="this.style.background='#374151'" onmouseout="this.style.background='#1f2937'">关闭</button>
           <a href="${dataUrl}" download="ai-agent-exam-score.png" style="
             padding:12px 28px;border:none;border-radius:12px;
             background:linear-gradient(135deg,#667eea,#764ba2);

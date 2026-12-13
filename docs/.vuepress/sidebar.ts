@@ -277,10 +277,10 @@ export default sidebar({
     },
   ],
 
-  // 分区 10：Java 后端高频面试题库（导读 + 10 篇）
+  // 分区 10：Java 后端高频面试题库（导读 + 12 篇）
   "/java-interview/": [
     {
-      text: "导读与刷题路线",
+      text: "导读与 2026 刷题路线",
       collapsible: false,
       children: [
         "00-overview.md",
@@ -306,12 +306,14 @@ export default sidebar({
       ],
     },
     {
-      text: "三 · 分布式、系统设计与速刷（08~10）",
+      text: "三 · 分布式、系统设计与 2026 新考法（08~12）",
       collapsible: false,
       children: [
         "08-mq-microservices.md",
         "09-system-design-scenarios.md",
         "10-rapid-review-100.md",
+        "11-ai-era-new-questions.md",
+        "12-hand-coding-and-cloud-native.md",
       ],
     },
   ],

@@ -13,7 +13,7 @@ export default navbar([
     text: "Java 面试",
     children: [
       {
-        text: "☕ Java 后端高频面试题库（全 10 篇）",
+        text: "☕ Java 后端高频面试题库（全 12 篇）",
         link: "/java-interview/00-overview",
       },
       {
@@ -25,8 +25,12 @@ export default navbar([
         link: "/java-interview/05-spring-springboot",
       },
       {
-        text: "🚀 MQ / 分布式 / 系统设计 / 100 题速刷（08~10）",
+        text: "🚀 分布式 / 系统设计 / 100 题速刷（08~10）",
         link: "/java-interview/08-mq-microservices",
+      },
+      {
+        text: "🤖 2026 AI 时代新题 + 业务手撕与云原生（11~12）",
+        link: "/java-interview/11-ai-era-new-questions",
       },
     ],
   },

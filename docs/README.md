@@ -25,8 +25,8 @@ features:
     details: 独立零基础编程入门：环境搭建、语法、异步网络、面向对象、Pandas 表格处理与 Git 协作，支持网页直接运行 Python。
   - title: AI Agent 通识教程 + 26 关 ToyAgent 场景实验室
     details: 完整集成 29 章可视化 AI Agent 通识教程（111 交互动画 + 面试题库 + 模拟考试）与 26 关 ToyAgent 场景实验室（3D 学习地图 + 五语言源码 + 浏览器直跑）。
-  - title: Java 后端高频面试题库（全 10 篇）
-    details: 标准 Java 后端全套八股文与系统设计：基础/集合/JUC 并发/JVM/Spring/MySQL/Redis/MQ 与分布式/10 大系统设计场景题 + 100 题考前速刷。
+  - title: Java 后端高频面试题库（全 12 篇 · 2026 版）
+    details: 完整覆盖 2026 大厂真实考法：基础/集合/JUC/JVM/Spring/MySQL/Redis/MQ 与分布式/10 大系统设计 + 100 题速刷 + AI 代码排雷与兜底 + 业务手撕代码与 K8s 调优。
   - title: 计算机基础双必修（28 讲）
     details: 《图解数据结构与算法》（15 讲，交互步进动画 + 在线跑 Python）与《计算机网络零基础完整课》（13 讲，从网线宽带/二进制到 TCP/HTTP3/抓包）。
   - title: 通识与逻辑思维（重译精讲）

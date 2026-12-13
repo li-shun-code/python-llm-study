@@ -19,7 +19,7 @@ body {
   overflow-x: clip;
 }
 
-// 顶部导航栏：100% 纯实心白底（彻底去除毛玻璃/虚化效果）+ 永久固定不随滚动隐藏
+// 顶部导航栏：100% 纯实心白底（彻底去除毛玻璃模糊效果）+ 极简呼吸感排版
 .vp-navbar {
   background: #ffffff !important;
   backdrop-filter: none !important;
@@ -27,33 +27,6 @@ body {
   border-bottom: 1px solid #eef2f6 !important;
   box-shadow: none !important;
   padding-inline: 24px !important;
-  transform: none !important;
-}
-
-.vp-sidebar,
-.vp-toc,
-.vp-navbar-mask,
-.vp-sidebar-mask {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
-// 彻底禁用 vuepress-theme-hope 的 is-focusing 专注虚化（防止滚动/悬停时导航栏、侧边栏和目录变淡模糊）
-.is-focusing {
-  [vp-navbar] > *,
-  [vp-sidebar],
-  [vp-toc],
-  [vp-footer],
-  [vp-comment],
-  .vp-breadcrumb,
-  .vp-page-meta,
-  .vp-page-nav {
-    opacity: 1 !important;
-    filter: none !important;
-  }
-}
-
-.vp-navbar {
 
   .vp-site-name {
     font-size: 16px !important;

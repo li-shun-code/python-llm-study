@@ -68,12 +68,16 @@ function onParentHashChange() {
 onMounted(() => {
   if (typeof window !== "undefined") {
     window.addEventListener("hashchange", onParentHashChange);
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
   }
 });
 
 onBeforeUnmount(() => {
   if (typeof window !== "undefined") {
     window.removeEventListener("hashchange", onParentHashChange);
+    document.documentElement.style.overflow = "";
+    document.body.style.overflow = "";
   }
 });
 </script>
@@ -83,8 +87,9 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 40;
-  width: 100vw;
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
   background: #ffffff;
   overflow: hidden;
 }

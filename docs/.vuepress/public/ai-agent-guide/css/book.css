@@ -123,19 +123,22 @@
   --shadow-lg: 0 8px 30px rgba(0, 0, 0, 0.7);
 }
 
-/* 滚动条美化 */
+/* 滚动条美化：默认隐藏，仅悬停时轻柔显现 */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 4px;
+  height: 4px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-border-dark);
-  border-radius: 4px;
+  background: transparent;
+  border-radius: 999px;
 }
-::-webkit-scrollbar-thumb:hover {
+*:hover::-webkit-scrollbar-thumb {
+  background: var(--color-border-dark);
+}
+*:hover::-webkit-scrollbar-thumb:hover {
   background: var(--color-text-tertiary);
 }
 *, *::before, *::after {
@@ -298,17 +301,26 @@ body {
 
 .sidebar-nav {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: var(--space-md) 0;
+  scrollbar-width: none;
 }
 
 .sidebar-nav::-webkit-scrollbar {
   width: 4px;
+  height: 0;
 }
 
 .sidebar-nav::-webkit-scrollbar-thumb {
   background: transparent;
-  border-radius: 2px;
+  border-radius: 999px;
+}
+
+.sidebar:hover .sidebar-nav {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-dark) transparent;
 }
 
 .sidebar:hover .sidebar-nav::-webkit-scrollbar-thumb {
@@ -1368,22 +1380,29 @@ p {
 
 .toc-nav {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: var(--space-sm) 0;
   /* 目录字体与配色与章节内容一致 */
   font-size: var(--text-sm);
   color: var(--color-primary);
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-border-dark) transparent;
+  scrollbar-width: none;
 }
 
 .toc-nav::-webkit-scrollbar {
   width: 4px;
+  height: 0;
 }
 
 .toc-nav::-webkit-scrollbar-thumb {
   background: transparent;
-  border-radius: 2px;
+  border-radius: 999px;
+}
+
+.toc-panel:hover .toc-nav {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-dark) transparent;
 }
 
 .toc-panel:hover .toc-nav::-webkit-scrollbar-thumb {
@@ -1819,13 +1838,19 @@ p {
 
 .chat-messages {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: var(--space-md) var(--space-lg);
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  /* 确保容器有最小高度 */
-  min-height: 100px;
+  scrollbar-width: none;
+}
+
+.chat-panel:hover .chat-messages {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-dark) transparent;
 }
 
 /* 回到最新消息按钮 - 居中优雅设计 */

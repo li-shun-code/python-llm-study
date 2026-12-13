@@ -39,17 +39,22 @@ const SCENARIO_LOADERS = {
 
 const agentCache = new Map();
 
+function isLocalBaseUrl(url) {
+    return /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(?::\d+)?/i.test(String(url || ''));
+}
+
 function buildModel(stepId, modelCfg) {
-    if (modelCfg && !modelCfg.mock && modelCfg.baseUrl && modelCfg.model && modelCfg.apiKey) {
-        return new OpenAiChatModel(modelCfg.baseUrl, modelCfg.apiKey, modelCfg.model);
+    if (modelCfg && !modelCfg.mock && modelCfg.baseUrl && modelCfg.model && (modelCfg.apiKey || isLocalBaseUrl(modelCfg.baseUrl))) {
+        return new OpenAiChatModel(modelCfg.baseUrl, modelCfg.apiKey || 'local-no-key', modelCfg.model);
     }
     const mockStep = stepId === 'step09-real' ? 'step09' : stepId;
     return new MockChatModel(mockStep);
 }
 
 function modelKeyOf(modelCfg) {
-    if (modelCfg && !modelCfg.mock && modelCfg.baseUrl && modelCfg.model && modelCfg.apiKey) {
-        return `real|${modelCfg.baseUrl}|${modelCfg.model}|${modelCfg.apiKey.slice(-6)}`;
+    if (modelCfg && !modelCfg.mock && modelCfg.baseUrl && modelCfg.model && (modelCfg.apiKey || isLocalBaseUrl(modelCfg.baseUrl))) {
+        const keyTag = (modelCfg.apiKey || 'local').slice(-6);
+        return `real|${modelCfg.baseUrl}|${modelCfg.model}|${keyTag}`;
     }
     return 'mock';
 }
@@ -106,14 +111,18 @@ async function handleApiRequest(urlStr, init = {}) {
     if (clean === 'api/model/test' && method === 'POST') {
         try {
             const payload = JSON.parse(init.body || '{}');
-            if (!payload.baseUrl || !payload.model || !payload.apiKey) {
-                return jsonResponse({ ok: false, error: '纯静态模式下需填写完整的 baseUrl、API Key 与 model' });
+            if (!payload.baseUrl || !payload.model || (!payload.apiKey && !isLocalBaseUrl(payload.baseUrl))) {
+                return jsonResponse({ ok: false, error: '请填写完整的 baseUrl、model（云端接口需填写 API Key，本地模型可留空）' });
             }
-            const realModel = new OpenAiChatModel(payload.baseUrl, payload.apiKey, payload.model);
+            const realModel = new OpenAiChatModel(payload.baseUrl, payload.apiKey || 'local-no-key', payload.model);
             const reply = await realModel.chat([Message.user('请只回复：连接成功')]);
             return jsonResponse({ ok: true, reply });
         } catch (e) {
-            return jsonResponse({ ok: false, error: e.message || String(e) });
+            const msg = e && e.message ? e.message : String(e);
+            const hint = /Failed to fetch|NetworkError|Load failed/i.test(msg)
+                ? '（浏览器拦截了跨域/本地网络请求：请在本地模型服务开启 CORS 允许当前站点，并放行 OPTIONS 预检请求）'
+                : '';
+            return jsonResponse({ ok: false, error: msg + hint });
         }
     }
 

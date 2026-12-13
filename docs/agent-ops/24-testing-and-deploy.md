@@ -5,65 +5,297 @@ order: 24
 
 # 24. 上线前体检：自动测试与一键打包（Docker）
 
-> **本章学习目标**
-> 1. 学会用自动化测试脚本，1 秒钟把你的客服机器人所有核心功能自动测一遍，改代码不再提心吊胆。
-> 2. 用“集装箱打包”的大白话看懂什么是 **Docker**，知道怎么把做好的 AI 应用搬到任何一台电脑或云服务器上直接跑。
+本地跑通 Demo 离真正上线还差最后两道硬关卡：**用自动化测试锁死线上回归风险**，以及**用容器化消除“我电脑上明明能跑”的环境差异**。本章结合实战项目中的 `capstone-smart-cs/test_api.py` 与 `capstone-smart-cs/Dockerfile`，带你建立 AI 应用上线前的完整质量与交付体系。
 
-## 1. 改完代码怕把旧功能改坏？写一份“自动体检脚本”！
+## 1. AI 应用的三层测试金字塔
 
-假如你修改了智能客服的提示词，想确认：
-- 问运费还能正常走知识库吗？
-- 查订单还能查出快递单号吗？
-- 客户骂人还能自动转人工吗？
+传统后端测试习惯写 `assert resp.text == "您好，订单已发货"`，但大模型输出具有概率随机性，同样的 Prompt 跑两次措辞都可能微调。如果用固定字符串相等去测大模型，CI 流水线每天都会随机报错。
 
-如果每次改完都要自己打开浏览器手动敲 4 句话测试，太累了！我们可以写一个几十行的 Python 自动体检脚本（仓库里的 `capstone-smart-cs/test_api.py` 就是现成范本），每次改完代码敲一行 `python test_api.py`，1 秒钟自动替你全测一遍：
+成熟 AI 工程必须把**确定性逻辑**与**概率性生成**拆开，按三层金字塔分层设防：
+
+```mermaid
+flowchart TB
+    L3["Layer 3: AI 质量回归评测 (Golden Dataset / CI 门禁)"] --> L2["Layer 2: API 集成测试 (FastAPI TestClient + Mock LLM)"]
+    L2 --> L1["Layer 1: 确定性单元测试 (pytest + unittest.mock)"]
+```
+
+### Layer 1：确定性单元测试（0 费用、毫秒级）
+
+AI 应用里 70% 的线上故障并非大模型“变笨”，而是外围工程代码写崩了：正则脱敏漏掉手机号、Text2SQL 放行了 `DROP TABLE`、工具参数校验报错或路由分支写错。这一层用 `pytest` 搭配 `unittest.mock` 离线测试，不花一分钱 Token 费：
 
 ```python
-from fastapi.testclient import TestClient
-from app.main import app
+import re
+from unittest.mock import MagicMock
 
-client = TestClient(app)
 
-# 自动测试 1：问退货运费，检查有没有走知识库（rag）
-r1 = client.post("/api/chat", json={"session_id": "t1", "message": "非质量问题退货，快递费谁承担？"})
-assert r1.json()["trace"]["route"] == "rag"
+def mask_phone(text: str) -> str:
+    return re.sub(r"(1[3-9]\d)\d{4}(\d{4})", r"\1****\2", text)
 
-# 自动测试 2：用户投诉，检查有没有自动建工单转人工
-r2 = client.post("/api/chat", json={"session_id": "t1", "message": "发错货我要投诉找人工！"})
-assert r2.json()["handoff_to_human"] is True
-print("全部检查通过！")
+
+def validate_readonly_sql(sql: str) -> bool:
+    forbidden = ("DROP", "DELETE", "UPDATE", "INSERT", "ALTER")
+    upper_sql = sql.strip().upper()
+    return upper_sql.startswith("SELECT") and not any(k in upper_sql for k in forbidden)
+
+
+def test_privacy_and_sql_guardrails() -> None:
+    assert mask_phone("联系我 13812345678") == "联系我 138****5678"
+    assert validate_readonly_sql("SELECT id, status FROM orders WHERE id = 1") is True
+    assert validate_readonly_sql("SELECT 1; DROP TABLE orders;") is False
+
+
+def test_tool_with_mocked_llm() -> None:
+    fake_llm = MagicMock()
+    fake_llm.chat.return_value = '{"intent": "refund", "need_human": true}'
+    result = fake_llm.chat("我要投诉并退款")
+    assert '"need_human": true' in result
+    fake_llm.chat.assert_called_once()
 ```
 
-## 2. 什么是 Docker？用“带家具的集装箱”秒懂
+### Layer 2：API 集成测试（`FastAPI TestClient`）
 
-新手把程序发给朋友或放到云服务器上时，最头疼的一句话是：“在我电脑上明明跑得好好的，怎么到你那儿就报错了？”（往往是因为 Python 版本不同、少装了某个包）。
+FastAPI 内置的 `TestClient` 直接在内存中走完 ASGI 路由、Pydantic 入参校验、依赖注入和响应序列化，无需真的启动端口。通过 `app.dependency_overrides` 将真实 LLM 客户端替换为确定性 Fake，就能稳定校验**路由字段、人工转接标志与 SSE 流式协议**：
 
-**Docker 就像一个标准集装箱**：它把你的 Python 环境、所有第三方包、代码和知识库文件全部打成一个密封的包（叫做 **镜像 Image**）。无论搬到 Windows、macOS 还是 Linux 云服务器，只要装了 Docker，一行命令就能 100% 原样跑起来！
+```python
+import pytest
+from fastapi.testclient import TestClient
+from app.main import app, get_llm_client
 
-仓库的 `capstone-smart-cs/Dockerfile` 已经帮你写好了打包清单（只有十几行，像菜谱一样清晰）：
+
+class FakeLLMClient:
+    def chat(self, message: str) -> dict[str, object]:
+        if "人工" in message or "投诉" in message:
+            return {"reply": "正在为您转接人工坐席", "route": "handoff", "need_human": True}
+        return {"reply": "您的订单正在派送中", "route": "order_query", "need_human": False}
+
+
+@pytest.fixture()
+def client() -> TestClient:
+    app.dependency_overrides[get_llm_client] = lambda: FakeLLMClient()
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+def test_chat_handoff_and_sse(client: TestClient) -> None:
+    resp = client.post("/api/chat", json={"session_id": "s1", "message": "我要投诉转人工"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["route"] == "handoff"
+    assert body["need_human"] is True
+
+    # 校验流式 SSE 接口响应头与协议帧格式
+    with client.stream("POST", "/api/chat/stream", json={"session_id": "s1", "message": "查单"}) as r:
+        assert r.status_code == 200
+        assert "text/event-stream" in r.headers["content-type"]
+        lines = [line for line in r.iter_lines() if line.startswith("data:")]
+        assert len(lines) >= 1
+```
+
+在我们的智能客服项目中，可直接进入目录运行 `python3 test_api.py`（对应脚本 `capstone-smart-cs/test_api.py`），一键完成健康检查、多轮会话、工具路由与转人工标志的端到端体检。
+
+### Layer 3：AI 质量回归评测（Evals in CI）
+
+每次修改 Prompt、更换模型或调整 RAG 切片参数，都应在合并 PR 前用 **Golden Dataset（50～200 条真实高频标注用例）** 跑一轮自动化评测，盯住三项核心门禁指标：
+- **工具调用准确率（Tool Call Accuracy）**：意图路由与参数 Schema 命中率 >= 95%；
+- **忠实度（Faithfulness）**：LLM-as-a-Judge 校验回答是否严格基于召回上下文、无幻觉 >= 90%；
+- **安全与拒答率**：越权查询与敏感信息拦截率 = 100%。
+
+任一指标低于阈值，CI 直接阻断合入（Fail Build），把“改好一个 Prompt 改坏十个场景”的隐患扼杀在上线前。
+
+## 2. 生产级 Docker 容器化最佳实践
+
+很多初学者写的单阶段 Dockerfile 直接用 `python:3.12` + `root` 权限运行，容易导致镜像臃肿（近 1 GB）、构建缓存失效、安全漏洞与 `docker stop` 强杀连接。对照并升级 `capstone-smart-cs/Dockerfile`，生产级写法必须包含四项加固：
+
+1. **多阶段构建（Multi-Stage Build）**：在 `builder` 阶段安装编译依赖并构建独立虚拟环境，最终 `runtime` 阶段只拷贝 `.venv` 与业务代码，镜像体积通常可从 900 MB 压到 **200 MB 左右**。
+2. **非 root 用户运行**：创建普通用户 `appuser` 并用 `USER appuser` 切换，即使容器内出现 RCE 漏洞也无法提权修改系统文件。
+3. **`HEALTHCHECK` 健康检查**：用 Python 标准库 `urllib` 定时探测 `/health`，无需在精简镜像中额外安装 `curl`。
+4. **JSON 数组（exec）形式 `CMD`**：确保进程直接作为 PID 1 接收 `SIGTERM` 信号，实现优雅停机而非 10 秒后被 `SIGKILL` 强杀。
 
 ```dockerfile
-FROM python:3.11-slim          # 1. 准备一台装好 Python 3.11 的干净小电脑
-WORKDIR /app                   # 2. 在里面建一个叫 /app 的工作文件夹
-COPY requirements.txt .        # 3. 把依赖清单拷进去
-RUN pip install -r requirements.txt  # 4. 自动装好所有需要的工具包
-COPY app/ ./app/               # 5. 把代码、知识库和网页拷进去
-COPY data/ ./data/
-COPY static/ ./static/
-EXPOSE 8000                    # 6. 打开 8000 端口
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# syntax=docker/dockerfile:1
+# === 阶段 1：构建依赖 ===
+FROM python:3.12-slim AS builder
+WORKDIR /build
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+COPY requirements.txt .
+RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -r requirements.txt
+
+# === 阶段 2：精简运行时镜像 ===
+FROM python:3.12-slim AS runtime
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH"
+
+RUN groupadd --gid 10001 appgroup && \
+    useradd --uid 10001 --gid appgroup --shell /usr/sbin/nologin --create-home appuser
+
+COPY --from=builder /opt/venv /opt/venv
+COPY --chown=appuser:appgroup . .
+USER appuser
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
 ```
 
-如果以后你的电脑装了 Docker Desktop，在 `capstone-smart-cs` 文件夹里只需敲两行命令就能打包并运行：
+务必在同级目录配置 **`.dockerignore`**，严防把本地密钥 `.env`、`.git` 历史、虚拟环境和缓存打进镜像层：
 
-```bash
-docker build -t smart-cs:1.0 .
-docker run -d --name smart-cs -p 8000:8000 smart-cs:1.0
+```text
+.git
+.env
+.env.*
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+tests/
 ```
 
-::: details 💡 点击查看参考答案与思路
-- 每次修改提示词或检索逻辑后跑一遍 `python3 test_api.py`，能在 1 秒内发现有没有把旧功能改坏；
-- 使用 Dockerfile 打包镜像时，记得把 `.env` 密钥通过运行时 `--env-file .env` 注入，**千万不要把真实 API Key 直接打进镜像或推到 GitHub**！
+使用 **`docker-compose.yml`** 编排应用、Redis 会话缓存与持久化卷，并在**运行时通过 `env_file` 注入密钥**（严禁在 Dockerfile 里 `ENV OPENAI_API_KEY=...`）：
+
+```yaml
+services:
+  smart-cs-api:
+    build: ./capstone-smart-cs
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.production
+    volumes:
+      - chroma_data:/app/data/chroma
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  chroma_data:
+```
+
+## 3. 上线发布 Checklist（生产运维 6 大必检项）
+
+| 检查项 | 核心配置与避坑要点 |
+| :--- | :--- |
+| **1. Worker 与并发** | 生产环境禁用 `--reload`；使用 `uvicorn --workers N` 或 `gunicorn -k uvicorn.workers.UvicornWorker`（Worker 数通常取 CPU 核数或 `2 * cores + 1`），且异步路由中严禁调用阻塞式 `requests` / `time.sleep` |
+| **2. Nginx SSE 防缓冲** | 反向代理若开启缓冲，流式输出会卡成“一次性吐出”。Nginx 必须配置 `proxy_buffering off;`、`proxy_cache off;`、`proxy_read_timeout 120s;` 与 `add_header X-Accel-Buffering no;` |
+| **3. 存活与就绪探针** | 区分 `/health`（存活探针：进程活着即返回 200，极速无 IO）与 `/ready`（就绪探针：检测 Redis/DB/向量库连通性，异常返 503 摘除流量） |
+| **4. 优雅停机** | 使用 FastAPI `lifespan` 关闭 `httpx.AsyncClient` 连接池与数据库连接，配合 `--timeout-graceful-shutdown 30` 等待正在生成的流式对话安全结束 |
+| **5. 密钥与限流** | API Key 走环境变量或 KMS 注入、日志强制脱敏；按用户/IP 做速率限制与每日 Token 预算熔断，防恶意刷接口 |
+| **6. 灰度与回滚** | 镜像按 Git Commit SHA 打不可变标签（禁止线上只用 `latest`），先切 5%～10% 灰度流量观察 Trace 报错与 P95 延迟，异常秒级切回旧镜像版本 |
+
+## 4. 分层课后练习
+
+### 基础练习：给 FastAPI 接口补齐 `TestClient` 异常路径测试
+
+基于上文的 `FakeLLMClient`，使用 `pytest` 编写两个测试用例：
+1. 当请求体缺少必填字段 `message` 时，验证接口自动返回 `422 Unprocessable Entity`；
+2. 当 Mock 的 LLM 抛出 `TimeoutError` 时，验证接口优雅捕获并返回 `503 Service Unavailable` 及可读错误 JSON，而非暴露原始 Python 堆栈。
+
+::: details 参考答案
+```python
+import pytest
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from pydantic import BaseModel
+
+app = FastAPI()
+
+
+class ChatReq(BaseModel):
+    session_id: str
+    message: str
+
+
+def get_llm() -> object:
+    raise NotImplementedError
+
+
+@app.post("/api/chat")
+def chat(req: ChatReq, llm: object = Depends(get_llm)) -> dict[str, str]:
+    try:
+        return {"reply": llm.ask(req.message)}  # type: ignore[attr-defined]
+    except TimeoutError as exc:
+        raise HTTPException(status_code=503, detail="模型响应超时，请稍后重试") from exc
+
+
+class TimeoutLLM:
+    def ask(self, _: str) -> str:
+        raise TimeoutError("upstream timeout")
+
+
+@pytest.fixture()
+def client() -> TestClient:
+    app.dependency_overrides[get_llm] = lambda: TimeoutLLM()
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+def test_missing_field_returns_422(client: TestClient) -> None:
+    resp = client.post("/api/chat", json={"session_id": "s1"})
+    assert resp.status_code == 422
+
+
+def test_llm_timeout_returns_503(client: TestClient) -> None:
+    resp = client.post("/api/chat", json={"session_id": "s1", "message": "你好"})
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "模型响应超时，请稍后重试"
+```
+:::
+
+### 进阶练习：编写 GitHub Actions CI 质量门禁工作流
+
+编写一个 `.github/workflows/ci.yml`，在每次 `push` 或 `pull_request` 到 `main` 分支时自动执行三个串联步骤：① 运行 `pytest` 单元测试与 `TestClient` 集成测试；② 校验镜像能通过多阶段 `docker build` 构建成功；③ 在 Pull Request 合并前执行离线脚本 `python scripts/run_evals.py --min-accuracy 0.92`，准确率不达标则自动失败。
+
+::: details 参考答案
+```yaml
+name: AI Service CI Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r capstone-smart-cs/requirements.txt pytest
+
+      - name: Run deterministic unit & API tests
+        working-directory: capstone-smart-cs
+        run: pytest -v && python3 test_api.py
+
+      - name: Run Golden Dataset Evals Gate
+        env:
+          LLM_API_KEY: ${{ secrets.EVAL_LLM_API_KEY }}
+        run: python3 scripts/run_evals.py --min-accuracy 0.92
+
+      - name: Verify Docker multi-stage build
+        run: docker build -t smart-cs:${{ github.sha }} ./capstone-smart-cs
+```
 :::
 
 <StageQuiz stage="4" />

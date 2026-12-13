@@ -128,7 +128,7 @@ flowchart TB
 
 ### 动手体验
 
-现在就可以回到 [Agent 场景实验室](./README.md)，依次试跑：
-- **第 08 关 `ReActAgent`**（亲眼看两轮 Thought → Action → Observation 怎么跑完）
-- **第 11 关 `HarnessGuardAgent`**（看手机号脱敏和大额 ¥899 退款怎么被 Harness 缰绳稳稳拦住）
-- **第 12 关 `SmartCSHarness`**（看全部部件合体后的完整轨迹）
+现在就可以进入 [20 关场景实验室](./studio.html)，依次试跑：
+- [第 11 关 `ReActAgent`](./studio.html#step11)（亲眼看两轮 Thought → Action → Observation 怎么跑完）
+- [第 18 关 `HarnessGuardAgent`](./studio.html#step18)（看手机号脱敏和大额 ¥899 退款怎么被 Harness 缰绳稳稳拦住）
+- [第 20 关 `SmartCSHarness`](./studio.html#step20)（看全部部件合体后的完整轨迹）

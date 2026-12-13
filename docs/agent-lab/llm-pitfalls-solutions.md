@@ -157,9 +157,9 @@ def extract_json_safely(client, user_text: str, max_retries: int = 2) -> RefundE
 
 | 遇到的症状 | 第一优先级解法 | 对应体验关卡 |
 | --- | --- | --- |
-| 一本正经胡说八道 | RAG 证据注入 + 阈值拒答 + `temperature=0.1` | [第 05 关：RagAgent](./README.md) |
-| JSON 解析报错 / 多余废话 | `response_format=json_object` + Pydantic + 报错自愈重试 | [第 03 关：JsonGuardAgent](./README.md) |
-| 工具死循环 / 乱传参数 | `max_steps=5` 熔断 + 报错回传 Observation | [第 08 关：ReActAgent](./README.md) |
-| 聊久了失忆 / 超长报错 | 滑动窗口 + 历史摘要压缩 | [第 04 关：MemoryAgent](./README.md) |
-| 型号/专有名词搜不到 | BM25 + 向量混合召回 + Rerank 精排 | [第 06 关：HybridRagAgent](./README.md) |
-| 隐私泄露 / AI 乱退款 | 前置 PII 脱敏 + Harness HIL 人工审批 | [第 11 关：HarnessGuardAgent](./README.md) |
+| 一本正经胡说八道 | RAG 证据注入 + 阈值拒答 + `temperature=0.1` | [第 07 关：RagAgent](./studio.html#step07) |
+| JSON 解析报错 / 多余废话 | `response_format=json_object` + Pydantic + 报错自愈重试 | [第 03 关：JsonGuardAgent](./studio.html#step03) |
+| 工具死循环 / 乱传参数 | `max_steps=5` 熔断 + 报错回传 Observation | [第 11 关：ReActAgent](./studio.html#step11) |
+| 聊久了失忆 / 超长报错 | 滑动窗口 + 历史摘要压缩 | [第 04 关：MemoryAgent](./studio.html#step04) |
+| 型号/专有名词搜不到 | BM25 + 向量混合召回 + Rerank 精排 | [第 08 关：AgenticRagAgent](./studio.html#step08) |
+| 隐私泄露 / AI 乱退款 | 前置 PII 脱敏 + Harness HIL 人工审批 | [第 18 关：HarnessGuardAgent](./studio.html#step18) |

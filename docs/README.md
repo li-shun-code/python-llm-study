@@ -10,8 +10,11 @@ actions:
   - text: AI 大模型课程
     link: /llm-core/06-llm-principles-and-tokens.md
     type: secondary
-  - text: 12 关场景实验室
-    link: /agent-lab/01-chat-mvp.md
+  - text: 20 关场景实验室
+    link: /agent-lab/studio.md
+    type: secondary
+  - text: Java 大模型面试专题
+    link: /java-llm-interview/00-overview.md
     type: secondary
   - text: 数据结构与网络
     link: /data-structures/00-overview.md
@@ -21,7 +24,9 @@ features:
   - title: Python 编程基础（01~05 篇）
     details: 独立零基础编程入门：环境搭建、语法、异步网络、面向对象、Pandas 表格处理与 Git 协作，支持网页直接运行 Python。
   - title: AI 大模型与智能体实战（06~28 篇 + 实验室）
-    details: 聚焦大模型 API、混合 RAG、LangGraph Agent、12 关场景实验室、8 大排坑手册到企业级智能客服 v2.0 全栈项目。
+    details: 聚焦大模型 API、混合 RAG、LangGraph Agent、20 关场景实验室、8 大排坑手册到企业级智能客服 v2.0 全栈项目。
+  - title: Java 大模型应用开发面试专题（全 9 讲）
+    details: 专为 Java 后端转 AI 应用开发打造：JDK 21 虚拟线程/SSE、Spring AI/LangChain4j、企业级 RAG 权限隔离、MCP/HIL、4 大系统设计与 50 题速刷。
   - title: 计算机基础双必修（28 讲）
     details: 《图解数据结构与算法》（15 讲，交互步进动画 + 在线跑 Python）与《计算机网络零基础完整课》（13 讲，从网线宽带/二进制到 TCP/HTTP3/抓包）。
   - title: 通识与逻辑思维（重译精讲）

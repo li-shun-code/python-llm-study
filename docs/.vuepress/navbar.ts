@@ -10,6 +10,27 @@ export default navbar([
     link: "/python-basics/01-setup-and-first-code",
   },
   {
+    text: "Java",
+    children: [
+      {
+        text: "☕ Java 大模型应用开发面试专题（全 9 讲）",
+        link: "/java-llm-interview/00-overview",
+      },
+      {
+        text: "🧱 Java 核心与 Spring AI 框架（01~03）",
+        link: "/java-llm-interview/01-java-core-and-concurrency",
+      },
+      {
+        text: "🔍 企业级 RAG / Agent / MCP（04~06）",
+        link: "/java-llm-interview/04-rag-architecture-in-java",
+      },
+      {
+        text: "🎯 系统设计与 50 题速刷（07~08）",
+        link: "/java-llm-interview/07-system-design-scenarios",
+      },
+    ],
+  },
+  {
     text: "AI 大模型",
     children: [
       {

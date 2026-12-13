@@ -1,42 +1,14 @@
 import { sidebar } from "vuepress-theme-hope";
 
 export default sidebar({
-  // 场景实验室：每个 MVP 独立成菜单项，不再目录套目录
+  // 场景实验室：统一指向 20 关交互工作台与配套专题文档
   "/agent-lab/": [
     {
-      text: "弧线一 · 基础内核",
+      text: "场景实验室（20 关交互工作台）",
       collapsible: false,
       children: [
-        "01-chat-mvp.md",
-        "02-prompt-layers.md",
-        "03-json-guard.md",
-      ],
-    },
-    {
-      text: "弧线二 · 记忆与知识",
-      collapsible: false,
-      children: [
-        "04-memory-window.md",
-        "05-rag-anti-hallucination.md",
-        "06-hybrid-rerank.md",
-      ],
-    },
-    {
-      text: "弧线三 · 工具与 ReAct",
-      collapsible: false,
-      children: [
-        "07-function-calling.md",
-        "08-react-loop.md",
-        "09-thinking-multimodal.md",
-      ],
-    },
-    {
-      text: "弧线四 · Harness 与合体",
-      collapsible: false,
-      children: [
-        "10-multi-agent-router.md",
-        "11-harness-guardrails.md",
-        "12-toy-harness-capstone.md",
+        "README.md",
+        "studio.md",
       ],
     },
     {

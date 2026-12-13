@@ -5,118 +5,302 @@ order: 14
 
 # 14. 向量数据库、混合检索与 Rerank 重排序实战
 
-> **本章学习目标**
-> 1. 知道当知识库有几千上万条资料时，为什么需要用专门的 **向量数据库**，以及新手怎么选。
-> 2. 学会用 **Chroma**（最轻巧好用的本地向量库）把资料存到硬盘里并按分类筛选。
-> 3. 搞懂为什么单靠语义搜索会漏掉商品型号（如 `WH-1000XM5`），学会用 **混合搜索（语义 + 关键词）** 双保险提升准确率。
+把文档切片并向量化只是 RAG 的起点。真正决定问答准确率的是**检索链路（Retrieval Pipeline）**：数据量上百万后如何毫秒级召回、如何防止多租户越权串文档、纯语义检索漏掉型号与错误码怎么办、以及如何用极低成本把 Top 20 候选精排成最精准的 Top 3。
 
-## 1. 资料多了怎么办？认识“向量数据库”
+本章围绕生产级 RAG 检索架构展开，配套可运行脚本 `examples/07_chroma_hybrid_rag.py` 与 `examples/10_pdf_doc_and_rerank.py`。
 
-上一篇我们把 4 条政策直接放在 Python 列表里，关掉程序就没了。如果公司有 5,000 份文档，每次启动都要重新算一遍坐标，又慢又费钱。
+## 1. 向量数据库底层核心原理：大白话讲透 HNSW
 
-**向量数据库**就是专门用来“永久存放文字坐标、并能在几毫秒内找出最接近的几条资料”的软件。对新手和中小项目来说，选型非常简单：
-- **个人学习 / 中小项目（几十万条以内）**：首选 **Chroma**（装一个 Python 包就能直接存在本地文件夹里，不用折腾复杂服务器）。
-- **大公司海量资料（几百万~几亿条）**：常见 **Milvus**、**Qdrant** 或 **PostgreSQL (`pgvector`)**。
+如果知识库只有 1,000 条切片，用 NumPy 逐条计算余弦相似度（暴力精确检索，Flat / Brute-Force）不到 2 毫秒。但如果规模涨到 **1,000 万条 1536 维 float32 向量**：
+- 仅原始向量就占约 **61 GB 内存**；
+- 每次查询都要做 1,000 万次 1536 维点积（153 亿次浮点运算），单次耗时直接飙升到数秒，高并发下 CPU 会瞬间打满。
 
-## 2. 15 行代码上手 Chroma 本地向量库
+因此，向量数据库普遍采用 **ANN（Approximate Nearest Neighbor，近似最近邻）** 索引，其中工业界最主流的是 **HNSW（Hierarchical Navigable Small World，分层可导航小世界图）**。
 
-安装只需一行命令：`pip install chromadb`。使用起来就像操作一个带“按意思搜索”功能的超级笔记本：
+可以把 HNSW 想象成**“高铁 -> 地铁 -> 步行”**的三层出行网络：
+- **顶层（高铁网）**：节点极少、边跨度极大，从入口点出发几跳就能锁定目标所在“城市”（粗定位）；
+- **中层（地铁网）**：节点加密、边跨度适中，迅速缩小到目标“商圈”；
+- **底层（步行街道）**：包含全部向量节点，在局部邻居中精查最近邻，把 1,000 万次比对压缩到几百次距离计算，延迟稳定在 **5～20 ms**。
+
+HNSW 本质上是用**极小的召回率损失换取数量级的速度提升**，核心调优参数决定了 Recall（召回率）与延迟/内存的权衡：
+- `M`（建图每层最大连边数，常用 16～32）：越大召回越高，但内存占用与建图耗时同步上升；
+- `ef_construction`（建图搜索宽度，常用 100～200）：决定索引图质量，越大建库越慢但查询更准；
+- `ef_search`（查询搜索宽度，常用 64～256）：可按单次请求动态调大，立竿见影提升 Recall@10，代价是查询延迟略增。
+
+## 2. 2025–2026 主流向量库工程选型矩阵
+
+没有“全场景最强”的向量库，选型核心取决于**向量规模、现有基础设施与过滤查询模式**：
+
+| 数据库 | 底层与定位 | 适用规模 | 核心优势 | 主要短板与选型建议 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Chroma** | 轻量开源（Rust 重写核心），极速上手 | 万级～数百万 | 零配置本地持久化、Python API 极简，MVP 与教学首选 | 超千万级吞吐与分布式运维偏弱；适合原型验证与中小知识库 |
+| **PostgreSQL (`pgvector`)** | PG 扩展（配合 `pgvectorscale` / HNSW） | 万级～五千万 | **杀手锏：与业务表强一致事务 + SQL `JOIN`/`WHERE` 联合过滤**，少维护一套库 | 亿级高 QPS 需精细调优与硬件投入；已有 PG 团队优先选它 |
+| **Qdrant** | Rust 原生编写，高性能自托管 | 百万级～五千万 | 内存效率极高、支持 Payload 强过滤、原生 Sparse（BM25/SPLADE）混合检索 | 超大规模分布式集群不如 Milvus 成熟；中小到中大型独立部署首选 |
+| **Milvus** | 存算分离分布式架构（托管版 Zilliz） | 千万级～百亿级 | 多索引类型、GPU 加速、高吞吐低存储成本，原生多路混合检索 | 组件较多（etcd/MinIO 等），单机运维偏重；亿级大数据团队首选 |
+
+## 3. Chroma 生产级用法实战
+
+教学示例常使用内存版 `EphemeralClient()`，进程重启数据就丢。落地项目至少要做到：**磁盘持久化、显式指定 Embedding 函数、Metadata 权限预过滤、按 `doc_id` 幂等更新与清理旧切片**。
 
 ```python
 import chromadb
+from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 
-# 1. 在本地创建持久化资料库（数据自动保存到 ./chroma_db 文件夹，关机不丢）
-client = chromadb.PersistentClient(path="./chroma_db")
+
+class CustomEmbeddingFunction(EmbeddingFunction[Documents]):
+    """自定义 Embedding 适配层：可无缝替换为 OpenAI / BGE-M3 / SiliconFlow 接口。"""
+
+    def __call__(self, input: Documents) -> Embeddings:
+        # 生产环境替换为真实批量向量接口；此处用固定维度示意
+        return [[float((len(text) + i) % 7) / 7.0 for i in range(8)] for text in input]
+
+
+client = chromadb.PersistentClient(path="./chroma_prod_db")
 collection = client.get_or_create_collection(
-    name="mall_policies",
-    metadata={"hnsw:space": "cosine"},  # 按余弦相似度查找
+    name="enterprise_kb",
+    embedding_function=CustomEmbeddingFunction(),
+    metadata={"hnsw:space": "cosine"},  # 显式指定余弦距离
 )
 
-# 2. 存进几条带分类标签（metadata）的政策
-collection.upsert(
-    ids=["doc_1", "doc_2"],
-    documents=[
-        "自营数码耳机 WH-1000XM5 签收 7 日内未激活支持无理由退货。",
-        "非质量问题退货时，已购运费险可抵扣首重运费。",
-    ],
-    metadatas=[
-        {"category": "after_sales"},
-        {"category": "after_sales"},
-    ],
+
+def upsert_document(doc_id: str, tenant_id: str, dept: str, chunks: list[str]) -> None:
+    """更新文档前先按 doc_id 清理全部旧切片，彻底杜绝新旧规则并存打架。"""
+    collection.delete(where={"doc_id": doc_id})
+    ids = [f"{doc_id}#chunk_{i}" for i in range(len(chunks))]
+    metadatas = [
+        {"doc_id": doc_id, "tenant_id": tenant_id, "dept": dept, "chunk_index": i}
+        for i in range(len(chunks))
+    ]
+    collection.add(ids=ids, documents=chunks, metadatas=metadatas)
+
+
+upsert_document(
+    doc_id="policy_2026_v2",
+    tenant_id="tenant_a",
+    dept="finance",
+    chunks=["差旅住宿一线城市上限 600 元/晚。", "发票需在出差结束后 15 日内提交。"],
 )
 
-# 3. 按意思搜索，且只看 category 为 after_sales（售后）的资料
-res = collection.query(
-    query_texts=["耳机拆封了还能退吗？"],
-    n_results=2,
-    where={"category": "after_sales"},
+# Metadata 预过滤：用 $and 与 $in 强制隔离租户与部门权限，防止跨租户越权召回
+result = collection.query(
+    query_texts=["一线城市出差住酒店报销标准"],
+    n_results=3,
+    where={
+        "$and": [
+            {"tenant_id": {"$eq": "tenant_a"}},
+            {"dept": {"$in": ["finance", "public"]}},
+        ]
+    },
 )
-print(res["documents"])
+print("隔离召回结果:", result["documents"][0])
 ```
 
-::: tip 什么是 Metadata（分类标签过滤）？
-假如知识库里同时放了“给买家看的售后政策”和“给商家看的招商入驻规则”。给每条资料贴上 `category` 标签后，买家提问时加上 `where={"category": "after_sales"}`，就能 100% 避免把商家政策错发给买家！
-:::
+## 4. 混合检索（Hybrid Search）与 RRF 算法手写实现
 
-## 3. 为什么还要用“混合搜索”？（语义 + 关键词双保险）
+### 4.1 为什么纯向量检索必须搭配 BM25
 
-纯语义搜索虽然懂同义词，但它有一个小毛病：**对精确编号、型号（如 `WH-1000XM5`、错误码 `E403`）不够敏感**，有时会把别的型号耳机政策排在前面。
+Embedding 模型擅长理解语义近义词（如“报销额度”匹配“差旅上限”），但对**专有编号、型号、报错码、人名**极度迟钝：
+- 用户搜 `WH-1000XM5 固件升级失败` 或 `网关报错 E403`，稠密向量可能把 `WH-1000XM4` 或 `E502` 排到第一，因为它们在语义空间几乎重合。
+- **BM25（稀疏关键词检索）** 基于词频（TF）与逆文档频率（IDF），对精确字面命中极其敏感。中文场景下务必先用 **`jieba.cut_for_search()`** 分词，否则整句当成一个词会导致命中率为零。
 
-而传统的 **关键词搜索（BM25 算法）** 刚好相反：不懂同义词，但只要字面精确命中 `WH-1000XM5`，立刻给它排第一！
+### 4.2 RRF（Reciprocal Rank Fusion，倒数排名融合）原理与实现
 
-所以真正好用的知识库搜索，都是 **两条腿走路（混合搜索）**：
+向量检索返回的是余弦相似度（区间 0～1），BM25 返回的是无上界正实数（如 8.5、23.1），两路分数**量纲完全不同，绝不能直接相加**。
+
+**RRF 算法** 巧妙地抛弃了原始分数，只依赖每条文档在各路召回中的**排名位次**进行融合：
+
+`score(d) = sum(1 / (k + rank_i(d)))`
+
+其中 `rank_i(d)` 是文档 `d` 在第 `i` 路检索中的排名（从 1 开始），平滑常数 `k` 工业界默认取 **60**（防止单路排第 1 的文档权重过度垄断）。在多路中同时靠前的文档会自动跃居榜首。
+
+```python
+from collections import defaultdict
+
+
+def reciprocal_rank_fusion(
+    ranked_lists: list[list[str]],
+    k: int = 60,
+    weights: list[float] | None = None,
+) -> list[tuple[str, float]]:
+    """对多路检索返回的 doc_id 列表执行 RRF 融合，无需分数归一化。"""
+    if weights is None:
+        weights = [1.0] * len(ranked_lists)
+
+    fused_scores: dict[str, float] = defaultdict(float)
+    for weight, doc_ids in zip(weights, ranked_lists, strict=True):
+        for rank, doc_id in enumerate(doc_ids, start=1):
+            fused_scores[doc_id] += weight / (k + rank)
+
+    return sorted(fused_scores.items(), key=lambda item: item[1], reverse=True)
+
+
+dense_top = ["doc_xm4", "doc_xm5", "doc_qc45", "doc_e403"]
+bm25_top = ["doc_xm5", "doc_e403", "doc_xm4"]
+
+merged = reciprocal_rank_fusion([dense_top, bm25_top], k=60)
+for doc_id, score in merged:
+    print(f"{doc_id}: {score:.6f}")  # doc_xm5 双路靠前，稳居第一
+```
+
+完整结合 Chroma 向量检索 + `rank_bm25` + `jieba` 分词 + RRF 融合的端到端实战代码，可直接运行并对照学习：`examples/07_chroma_hybrid_rag.py`。
+
+## 5. 二阶段精排：Bi-Encoder vs Cross-Encoder Rerank
+
+RRF 融合后的候选集虽然兼顾了语义与关键词，但仍属于“粗排”。2025–2026 年生产级 RAG 投入产出比（ROI）最高的黄金范式是**“二阶段检索：粗排（Top 20～50）+ 精排（Top 3～5）”**：
 
 ```mermaid
 flowchart LR
-    Q["用户问：WH-1000XM5 激活后还能退吗？"]
-    Q --> A["路线 1：语义搜索\n（懂“激活≈拆封”）"]
-    Q --> B["路线 2：BM25 关键词搜索\n（死盯 WH-1000XM5）"]
-    A --> RRF["RRF 综合排名合并\n两条路线都靠前的文档夺冠！"]
-    B --> RRF
-    RRF --> Out["把最终 Top-2 递给 AI 回答"]
+    Q["用户查询 Query"] --> Dense["向量检索 (Bi-Encoder Top 20)"]
+    Q --> Sparse["BM25 关键词检索 (Top 20)"]
+    Dense --> RRF["RRF 融合去重 (Top 20)"]
+    Sparse --> RRF
+    RRF --> Rerank["Cross-Encoder Rerank (精排打分)"]
+    Rerank --> TopK["输出高相关 Top 3~5 送入 LLM"]
 ```
 
-### 实战小案例：运行混合搜索脚本
+为什么不能一步到位？核心在于两类编码器的结构差异：
+- **Bi-Encoder（双塔，用于 Embedding 粗排）**：Query 和文档各自独立编码为固定向量，文档向量可提前离线入库，百万级毫秒召回；缺点是编码时二者“互不见面”，会丢失细粒度词级交互。
+- **Cross-Encoder（交叉编码器，用于 Rerank 精排）**：把 `[Query, Document]` 拼成一对同时输入 Transformer，让每个 Token 做全量 Self-Attention 深度交互后输出精确相关性分数。精度极高，但无法离线缓存，因此**只用来对粗排出的 20～50 条候选打分**（耗时通常 50～150 ms）。
 
-仓库里已经准备好了开箱即用的 `examples/07_chroma_hybrid_rag.py`（无需额外装复杂环境，直接就能跑）：
+2025–2026 主流 Rerank 选型：
+- **开源私有化首选**：`BAAI/bge-reranker-v2-m3`（568M 参数，支持百余种语言，中文表现优异，单张消费级 GPU 或 CPU 均可部署）。
+- **云端托管 API 首选**：`Cohere Rerank 3.5`（多语言、支持 JSON/表格等半结构化文本）或国内 SiliconFlow / DashScope 托管的 BGE-Reranker 接口。
 
-```bash
-python examples/07_chroma_hybrid_rag.py
+```python
+import httpx
+
+
+def rerank_via_api(
+    query: str,
+    documents: list[str],
+    api_key: str,
+    base_url: str = "https://api.siliconflow.cn/v1/rerank",
+    model: str = "BAAI/bge-reranker-v2-m3",
+    top_n: int = 3,
+) -> list[dict[str, object]]:
+    """调用兼容 Cohere/SiliconFlow 规范的 Rerank API 对候选切片精排。"""
+    resp = httpx.post(
+        base_url,
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json={"model": model, "query": query, "documents": documents, "top_n": top_n},
+        timeout=httpx.Timeout(connect=5.0, read=20.0, write=5.0, pool=5.0),
+    )
+    resp.raise_for_status()
+    results = resp.json()["results"]
+    return [
+        {"index": item["index"], "score": item["relevance_score"], "text": documents[item["index"]]}
+        for item in results
+    ]
 ```
 
-运行后你会看到：程序先按 `category="after_sales"` 过滤掉无关的招商政策，再同时跑语义排名和 BM25 关键词排名，最后用 **RRF 算法** 合并，精准把 `退换货政策-耳机类` 排在第一名：
+> 若在本地 GPU 直接加载开源模型，可使用 `sentence_transformers.CrossEncoder("BAAI/bge-reranker-v2-m3")` 或 `FlagEmbedding.FlagReranker`。完整 PDF 解析 + 混合检索 + Rerank 重排实战请运行脚本：`examples/10_pdf_doc_and_rerank.py`。
 
-```text
-[退换货政策-耳机类] RRF=0.03279 -> 自营数码耳机 WH-1000XM5 签收 7 日内未激活支持无理由退货；若已激活仅支持质量问题检测退换。
-[运费险规则] RRF=0.03226 -> 非质量问题退货时，已购运费险可抵扣首重运费，未购买则由买家自行承担。
+## 6. 高频生产坑 FAQ 与分层课后练习
+
+### 高频生产坑 FAQ
+
+1. **为什么换了 Embedding 模型后检索全乱了？**
+   不同 Embedding 模型的向量空间完全不兼容（哪怕维度相同）。切换模型必须**新建 Collection 并全量重算向量**，切忌混写。
+2. **Metadata 过滤后返回条数少于 `n_results` 甚至为空？**
+   如果使用的是后过滤（Post-filtering）且过滤条件过于苛刻，粗排 Top K 可能全部被筛掉。应确认向量库开启预过滤（Pre-filtering）或 PG 的 `pgvector` 迭代索引扫描（Iterative Scan），并适当调大粗排召回量。
+3. **Rerank 分数很低，还要硬塞给 LLM 吗？**
+   不要！生产环境应设置**相关性阈值（Threshold）**，例如 BGE-Reranker 归一化分数全部低于 `0.35` 时直接拒答或触发联网兜底，避免把无关片段喂给大模型诱发幻觉。
+
+### 基础练习：给 Chroma 增加租户过滤与幂等更新
+
+在现有知识库中，同一份制度文档 `doc_hr_01` 由旧版（“年假 5 天”）更新为新版（“年假 10 天”），且仅允许 `dept` 为 `hr` 或 `admin` 的用户查询。请补全 `update_and_query()` 函数，保证查询不会召回旧版“5 天”切片，且非授权部门无法查到。
+
+::: details 参考答案
+```python
+import chromadb
+
+
+def update_and_query() -> None:
+    client = chromadb.EphemeralClient()
+    col = client.get_or_create_collection("hr_kb")
+
+    # 1. 写入旧版文档
+    col.add(
+        ids=["doc_hr_01#0"],
+        documents=["员工入职满一年享有年假 5 天。"],
+        metadatas=[{"doc_id": "doc_hr_01", "dept": "hr", "version": 1}],
+    )
+
+    # 2. 幂等更新：先按 doc_id 彻底删除旧切片，再写入新版
+    col.delete(where={"doc_id": "doc_hr_01"})
+    col.add(
+        ids=["doc_hr_01#0", "doc_hr_01#1"],
+        documents=["2026 新规：员工入职满一年享有年假 10 天。", "年假需提前 3 个工作日申请。"],
+        metadatas=[
+            {"doc_id": "doc_hr_01", "dept": "hr", "version": 2},
+            {"doc_id": "doc_hr_01", "dept": "hr", "version": 2},
+        ],
+    )
+
+    # 3. 授权部门查询（应命中新版 10 天）
+    ok_res = col.query(
+        query_texts=["年假有几天"],
+        n_results=2,
+        where={"dept": {"$in": ["hr", "admin"]}},
+    )
+    print("授权查询:", ok_res["documents"][0])
+
+    # 4. 非授权部门查询（应返回空列表）
+    denied_res = col.query(
+        query_texts=["年假有几天"],
+        n_results=2,
+        where={"dept": {"$in": ["sales"]}},
+    )
+    print("越权拦截:", denied_res["documents"][0])
 ```
+:::
 
-## 4. 进阶利器：Rerank（重排序精排模型）
+### 进阶练习：实现带最低阈值兜底的“混合检索 + Rerank”流水线
 
-混合搜索虽然很快，但它像是“初筛面试官”，一次从 1 万条资料里捞出前 20 条（速度极快，但排名未必最精准）。
+编写一个 `retrieve_and_rerank()` 函数：接收向量召回列表 `dense_ids`、BM25 召回列表 `bm25_ids`、文档字典 `doc_store` 以及一个可注入的打分函数 `rerank_fn(query, docs) -> list[float]`。要求：
+1. 先用 RRF（`k=60`）融合两路召回并截取前 `candidate_k=10` 条；
+2. 调用 `rerank_fn` 对候选打分并降序排序；
+3. 过滤掉分数低于 `min_score=0.4` 的低相关片段，最终最多返回 `top_n=3` 条。
 
-企业级 RAG 通常会在后面再加一位 **“终面考官”——Rerank 重排序模型**（如开源的 `BGE-Reranker` 或阿里云百炼 / Cohere Rerank API）：
-- **第一阶段（粗排召回）**：向量 + BM25 在几毫秒内从海量资料捞出 Top-20 候选；
-- **第二阶段（Rerank 精排）**：只对这 20 条候选，把“用户问题 + 每条候选文字”放在一起逐字精读打分，把最能直接回答问题的 **Top-2** 顶到最前面！
+::: details 参考答案
+```python
+from collections import defaultdict
+from collections.abc import Callable
 
-运行仓库里的 `examples/10_pdf_doc_and_rerank.py` 可以直观看到粗排与精排的对比效果：
 
-```bash
-python examples/10_pdf_doc_and_rerank.py
+def retrieve_and_rerank(
+    query: str,
+    dense_ids: list[str],
+    bm25_ids: list[str],
+    doc_store: dict[str, str],
+    rerank_fn: Callable[[str, list[str]], list[float]],
+    candidate_k: int = 10,
+    top_n: int = 3,
+    min_score: float = 0.4,
+) -> list[dict[str, object]]:
+    # 1. RRF 粗排融合
+    rrf_scores: dict[str, float] = defaultdict(float)
+    for ranked in (dense_ids, bm25_ids):
+        for rank, doc_id in enumerate(ranked, start=1):
+            rrf_scores[doc_id] += 1.0 / (60 + rank)
+
+    candidates = [
+        doc_id for doc_id, _ in sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)
+    ][:candidate_k]
+    if not candidates:
+        return []
+
+    # 2. Cross-Encoder 精排打分
+    docs = [doc_store[doc_id] for doc_id in candidates]
+    scores = rerank_fn(query, docs)
+
+    # 3. 阈值截断与降序输出
+    ranked_items = [
+        {"doc_id": doc_id, "score": score, "text": text}
+        for doc_id, text, score in zip(candidates, docs, scores, strict=True)
+        if score >= min_score
+    ]
+    ranked_items.sort(key=lambda x: float(x["score"]), reverse=True)
+    return ranked_items[:top_n]
 ```
-
-## 5. 新手常见踩坑（FAQ）
-
-1. **知识库文档修改了，为什么 AI 还是回答旧规则？**
-   - 很多人只做了“新增入库”，忘了把旧版本切片删掉，导致新旧两条规定同时躺在向量库里打架！更新文档时，记住先按文档编号删掉旧切片，再写入新切片。
-2. **一次塞给 AI 20 条搜索结果会不会更准？**
-   - 恰恰相反！塞太多无关片段会把 AI 绕晕，而且多花好多钱。通常经过 Rerank 精排后，只递给 AI 最相关的 **2~3 条** 效果最好。
-
-## 6. 课后动手练习
-
-1. 运行 `examples/07_chroma_hybrid_rag.py` 和 `examples/10_pdf_doc_and_rerank.py`，对比粗排和精排的得分变化。
-2. 想一想：如果你要做一个「个人学习笔记问答助手」，你会给笔记贴哪些 `metadata` 标签（比如科目、年份、来源）？
-
-::: details 💡 点击查看参考答案与思路
-个人学习笔记常见 `metadata` 标签建议：`subject`（学科，如 python/rag/agent）、`year`（年份）、`source`（书本/博客/课堂）、`mastered`（是否已掌握），检索时可以精准限定只搜某个科目的笔记。
 :::

@@ -21,7 +21,7 @@
           <div>
             <div class="ai-title">AI 学习助手 · 纯前端零后端</div>
             <div class="ai-subtitle">
-              {{ apiConfig.apiKey ? `直连 ${apiConfig.model}` : "免 Key 本地模式（可配真实 API）" }}
+              {{ hasRealModel ? `直连 ${apiConfig.model}` : "免 Key 本地模式（可配真实 API）" }}
             </div>
           </div>
         </div>
@@ -75,7 +75,7 @@
           </label>
           <label>
             <span>API Key（仅存本机浏览器 localStorage）</span>
-            <input v-model="apiConfig.apiKey" type="password" placeholder="留空即用零Key本地体验模式" />
+            <input v-model="apiConfig.apiKey" type="password" placeholder="本地模型可留空；云端 API 填 Key" />
           </label>
           <label>
             <span>AI 人设（System Prompt）</span>
@@ -181,7 +181,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, withBase } from "vuepress/client";
 import {
   estimateTokenCost,
@@ -236,10 +236,24 @@ const currentPageTitle = ref("");
 const currentPageExcerpt = ref("");
 const currentPageHeadings = ref<string[]>([]);
 const currentVisibleSection = ref("");
+const guideFrameContext = ref<{
+  title: string;
+  headings: string[];
+  excerpt: string;
+  visibleSection?: string;
+} | null>(null);
 const isStandaloneApp = computed(
   () => route.path.includes("/capstone/live-demo") || route.path.includes("/agent-lab/studio")
 );
 const isChapterPage = computed(() => /\/\d{2}-/.test(route.path));
+
+function isLocalBaseUrl(url: string): boolean {
+  return /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(?::\d+)?/i.test(url.trim());
+}
+
+const hasRealModel = computed(() =>
+  Boolean(apiConfig.apiKey.trim() || (apiConfig.baseUrl.trim() && isLocalBaseUrl(apiConfig.baseUrl)))
+);
 
 const features = reactive({
   rag: true,
@@ -409,8 +423,77 @@ function cleanHeadingText(raw: string | null | undefined): string {
   return (raw || "").replace(/^#+\s*|\s*#+$/g, "").replace(/\s+/g, " ").trim();
 }
 
+function onGuideMessage(event: MessageEvent) {
+  const data = event.data;
+  if (!data || data.type !== "ai-agent-guide:chapter") return;
+  const displayTitle =
+    data.num !== null && data.num !== undefined && data.title
+      ? `第${data.num}章 ${data.title}`
+      : data.title || "AI Agent 通识教程";
+  guideFrameContext.value = {
+    title: displayTitle,
+    headings: Array.isArray(data.headings) ? data.headings : [],
+    excerpt: typeof data.excerpt === "string" ? data.excerpt : "",
+  };
+  if (route.path.includes("/agent-lab/guide")) {
+    currentPageTitle.value = displayTitle;
+    currentPageHeadings.value = guideFrameContext.value.headings;
+    currentPageExcerpt.value = guideFrameContext.value.excerpt.slice(0, 3600);
+    currentVisibleSection.value = "";
+  }
+}
+
 function capturePageContextNow() {
   if (typeof window === "undefined") return;
+
+  // Agent 通识教程通过 iframe 嵌入，优先直接读取同源 iframe 内的当前章节内容
+  if (route.path.includes("/agent-lab/guide")) {
+    try {
+      const iframe = document.querySelector<HTMLIFrameElement>("iframe.embed-app-frame");
+      const frameDoc = iframe?.contentDocument;
+      const contentBody = frameDoc?.getElementById("contentBody");
+      if (frameDoc && contentBody) {
+        const breadcrumbText = cleanHeadingText(frameDoc.getElementById("breadcrumb")?.textContent);
+        const chapterTitle = cleanHeadingText(frameDoc.body?.dataset?.chapterTitle);
+        const h1Text = cleanHeadingText(contentBody.querySelector("h1")?.textContent);
+        const title = h1Text || chapterTitle || (breadcrumbText && breadcrumbText !== "首页" ? breadcrumbText : "AI Agent 通识教程");
+        const headingEls = Array.from(contentBody.querySelectorAll("h2.section-heading, h3.sub-heading"));
+        const headings = headingEls
+          .map((el) => cleanHeadingText(el.textContent))
+          .filter(Boolean)
+          .slice(0, 20);
+        let visibleSec = "";
+        for (const el of headingEls) {
+          const rect = el.getBoundingClientRect();
+          if (rect.top <= 160) {
+            visibleSec = cleanHeadingText(el.textContent);
+          } else {
+            break;
+          }
+        }
+        const clone = contentBody.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll("script, style, svg").forEach((el) => el.remove());
+        const rawText = (clone.textContent || "").replace(/\s+/g, " ").trim();
+        currentPageTitle.value = title;
+        currentPageHeadings.value = headings;
+        currentVisibleSection.value = visibleSec;
+        currentPageExcerpt.value = rawText.slice(0, 3600);
+        return;
+      }
+    } catch {
+      // 忽略 iframe 访问异常，回退到 postMessage 缓存
+    }
+    if (guideFrameContext.value) {
+      currentPageTitle.value = guideFrameContext.value.title;
+      currentPageHeadings.value = guideFrameContext.value.headings;
+      currentVisibleSection.value = guideFrameContext.value.visibleSection || "";
+      currentPageExcerpt.value = guideFrameContext.value.excerpt.slice(0, 3600);
+      return;
+    }
+  } else {
+    guideFrameContext.value = null;
+  }
+
   const h1El = document.querySelector(".vp-page-title h1, .theme-hope-content h1, [vp-content] h1, main h1, h1");
   const docTitleFallback = (document.title || "").split("|")[0]?.trim() || "";
   const title = cleanHeadingText(h1El?.textContent) || docTitleFallback;
@@ -601,7 +684,7 @@ async function handleSend() {
   messages.value.push(assistantMsg);
 
   try {
-    if (apiConfig.apiKey.trim()) {
+    if (hasRealModel.value) {
       await runRealBrowserLLM(piiRes.masked, imgB64, historyMsgs, ragHits, toolLogs, assistantMsg);
     } else {
       await runLocalDemoEngine(piiRes.masked, imgName, ragHits, toolLogs, assistantMsg);
@@ -612,7 +695,7 @@ async function handleSend() {
     const latencyMs = Math.max(1, Math.round(performance.now() - t0));
     const totalTokens = estimateTokenCost(piiRes.masked + assistantMsg.content).estimated_tokens;
     assistantMsg.trace = {
-      mode: apiConfig.apiKey.trim() ? `直连 ${apiConfig.model}` : "零Key本地引擎",
+      mode: hasRealModel.value ? `直连 ${apiConfig.model}` : "零Key本地引擎",
       latencyMs,
       tokens: totalTokens,
       temperature: apiConfig.temperature,
@@ -660,11 +743,16 @@ async function runRealBrowserLLM(
 
   const reqMessages: any[] = [{ role: "system", content: systemContent }, ...history, { role: "user", content: userContent }];
 
+  const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
+  if (apiConfig.apiKey.trim()) {
+    reqHeaders.Authorization = `Bearer ${apiConfig.apiKey.trim()}`;
+  }
+
   if (features.tools && !imgB64) {
     statusText.value = "正在判断是否需要调用前端工具...";
     const probeResp = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiConfig.apiKey.trim()}` },
+      headers: reqHeaders,
       body: JSON.stringify({
         model: apiConfig.model,
         messages: reqMessages,
@@ -701,7 +789,7 @@ async function runRealBrowserLLM(
   statusText.value = `正在流式接收 ${apiConfig.model} 回复...`;
   const streamResp = await fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiConfig.apiKey.trim()}` },
+    headers: reqHeaders,
     body: JSON.stringify({
       model: apiConfig.model,
       messages: reqMessages,
@@ -826,7 +914,12 @@ onMounted(() => {
   } catch {
     // 忽略
   }
+  window.addEventListener("message", onGuideMessage);
   syncCurrentPageContext();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("message", onGuideMessage);
 });
 </script>
 

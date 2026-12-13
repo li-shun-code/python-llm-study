@@ -74,15 +74,11 @@ const App = {
     if (typeof Progress !== 'undefined') Progress.updateUI();
     if (typeof ProgressPlus !== 'undefined') ProgressPlus.init();
     if (typeof Reader !== 'undefined') Reader.init();
-    if (typeof AIChat !== 'undefined') AIChat.init();
     
     // 首页统计
     if (typeof BaiduAnalytics !== 'undefined') {
       BaiduAnalytics.trackPageView('首页');
     }
-    
-    // AI助手默认展开（收藏到侧边栏）
-    this.setDefaultChatVisible();
     
     // 移动端初始化
     this.initMobile();
@@ -136,21 +132,6 @@ const App = {
     if (prevBtn) prevBtn.addEventListener('click', () => this.prevChapter());
     if (nextBtn) nextBtn.addEventListener('click', () => this.nextChapter());
 
-    const saveSettingsBtn = document.getElementById('saveSettingsBtn');
-    if (saveSettingsBtn) {
-      saveSettingsBtn.addEventListener('click', () => AIChat.saveSettings());
-    }
-    const closeSettingsBtn = document.getElementById('closeSettingsBtn');
-    if (closeSettingsBtn) {
-      closeSettingsBtn.addEventListener('click', () => AIChat.closeSettings());
-    }
-    const modalOverlay = document.getElementById('modalOverlay');
-    if (modalOverlay) {
-      modalOverlay.addEventListener('click', (e) => {
-        if (e.target === modalOverlay) AIChat.closeSettings();
-      });
-    }
-
     // 考试遮罩 - 点击空白不跳转
     const examOverlay = document.getElementById('examOverlay');
     if (examOverlay) {
@@ -161,12 +142,6 @@ const App = {
     const tocToggleBtn = document.getElementById('toolbarTocBtn');
     if (tocToggleBtn) {
       tocToggleBtn.addEventListener('click', () => this.toggleTOC());
-    }
-
-    // AI助手展开/收起
-    const chatToggleBtn = document.getElementById('toolbarChatBtn');
-    if (chatToggleBtn) {
-      chatToggleBtn.addEventListener('click', () => this.toggleChat());
     }
 
     // 回到顶部按钮
@@ -211,120 +186,6 @@ const App = {
       }, { passive: true });
     }
     
-    // ========== 对话栏拖拽调整宽度 ==========
-    this.initChatResize();
-    
-    // ========== 对话栏滚动到底部按钮 ==========
-    this.initChatScrollButton();
-  },
-  
-  /**
-   * 初始化对话栏拖拽调整宽度
-   */
-  initChatResize() {
-    const root = document.documentElement;
-    const chatPanel = document.getElementById('chatPanel');
-    const resizeHandle = document.getElementById('chatResizeHandle');
-    if (!chatPanel || !resizeHandle) return;
-    
-    let isResizing = false;
-    let startX = 0;
-    let startWidth = 0;
-    
-    const getMinWidth = () => parseInt(getComputedStyle(root).getPropertyValue('--chat-width-min'));
-    const getMaxWidth = () => parseInt(getComputedStyle(root).getPropertyValue('--chat-width-max'));
-    const getCurrentWidth = () => parseInt(getComputedStyle(root).getPropertyValue('--chat-width'));
-    
-    const onMouseDown = (e) => {
-      isResizing = true;
-      startX = e.clientX;
-      startWidth = getCurrentWidth();
-      resizeHandle.classList.add('active');
-      document.body.style.cursor = 'col-resize';
-      document.body.style.userSelect = 'none';
-      e.preventDefault();
-    };
-    
-    const onMouseMove = (e) => {
-      if (!isResizing) return;
-
-      const deltaX = e.clientX - startX;
-      // 把手在 chat-panel 左边缘：往左拉 = 放大（panel 变宽），往右拉 = 缩小
-      const newWidth = Math.max(
-        getMinWidth(),
-        Math.min(
-          startWidth - deltaX,
-          getMaxWidth()
-        )
-      );
-
-      // 修改 CSS 变量，让 grid-template-columns 响应式变化
-      root.style.setProperty('--chat-width', newWidth + 'px');
-    };
-    
-    const onMouseUp = () => {
-      if (isResizing) {
-        isResizing = false;
-        resizeHandle.classList.remove('active');
-        document.body.style.cursor = '';
-        document.body.style.userSelect = '';
-        // 保存宽度到 localStorage
-        const current = getCurrentWidth();
-        localStorage.setItem('ai-agent-guide-chat-width', current);
-      }
-    };
-    
-    resizeHandle.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-    
-    // 恢复保存的宽度
-    const savedWidth = localStorage.getItem('ai-agent-guide-chat-width');
-    if (savedWidth) {
-      const w = parseInt(savedWidth);
-      if (w >= getMinWidth() && w <= getMaxWidth()) {
-        root.style.setProperty('--chat-width', w + 'px');
-      }
-    }
-  },
-  
-  /**
-   * 初始化对话栏滚动到底部按钮
-   */
-  initChatScrollButton() {
-    const chatMessages = document.getElementById('chatMessages');
-    const scrollBtn = document.getElementById('chatScrollBottomBtn');
-    if (!chatMessages || !scrollBtn) return;
-    
-    // 监听滚动，显示/隐藏按钮
-    chatMessages.addEventListener('scroll', () => {
-      const { scrollTop, scrollHeight, clientHeight } = chatMessages;
-      // 距离底部超过 100px 时显示按钮
-      const isNearBottom = scrollHeight - scrollTop - clientHeight < 100;
-      scrollBtn.classList.toggle('visible', !isNearBottom);
-    }, { passive: true });
-    
-    // 点击按钮回到底部
-    scrollBtn.addEventListener('click', () => {
-      chatMessages.scrollTo({
-        top: chatMessages.scrollHeight,
-        behavior: 'smooth'
-      });
-    });
-    
-    // 新消息到达时自动滚动到底部
-    const observer = new MutationObserver(() => {
-      const { scrollTop, scrollHeight, clientHeight } = chatMessages;
-      const isNearBottom = scrollHeight - scrollTop - clientHeight < 50;
-      if (isNearBottom) {
-        // 用户在底部，新消息时自动滚动
-        setTimeout(() => {
-          chatMessages.scrollTop = chatMessages.scrollHeight;
-        }, 100);
-      }
-    });
-    
-    observer.observe(chatMessages, { childList: true, subtree: true });
   },
   
   /**
@@ -339,47 +200,6 @@ const App = {
     const isCollapsed = layout.classList.contains('toc-collapsed');
     if (tocBtn) {
       tocBtn.classList.toggle('active', !isCollapsed);
-    }
-  },
-
-  /**
-   * 设置 AI 助手默认打开
-   */
-  setDefaultChatVisible() {
-    const layout = document.querySelector('.app-layout');
-    const chatBtn = document.getElementById('toolbarChatBtn');
-    if (!layout) return;
-    
-    // 桌面端：AI 学习助手默认打开
-    if (window.innerWidth > 768) {
-      layout.classList.remove('chat-collapsed');
-      if (chatBtn) chatBtn.classList.add('active');
-    }
-  },
-
-  /**
-   * 切换 AI 助手对话栏 显示/隐藏
-   */
-  toggleChat() {
-    // 移动端：切换底部抽屉
-    if (window.innerWidth <= 768) {
-      this.toggleMobileChat();
-      return;
-    }
-    
-    // 桌面端：切换侧边栏
-    const layout = document.querySelector('.app-layout');
-    if (!layout) return;
-    
-    const chatBtn = document.getElementById('toolbarChatBtn');
-    const isCollapsed = layout.classList.contains('chat-collapsed');
-    
-    if (isCollapsed) {
-      layout.classList.remove('chat-collapsed');
-      if (chatBtn) chatBtn.classList.add('active');
-    } else {
-      layout.classList.add('chat-collapsed');
-      if (chatBtn) chatBtn.classList.remove('active');
     }
   },
 
@@ -403,7 +223,6 @@ const App = {
     const overlay = document.getElementById('mobileOverlay');
     const navSidebar = document.getElementById('mobileNavSidebar');
     const navTOC = document.getElementById('mobileNavTOC');
-    const navChat = document.getElementById('mobileNavChat');
     const navTheme = document.getElementById('mobileNavTheme');
 
     // 遮罩点击关闭所有抽屉
@@ -417,9 +236,6 @@ const App = {
     }
     if (navTOC) {
       navTOC.addEventListener('click', () => this.toggleMobileTOC());
-    }
-    if (navChat) {
-      navChat.addEventListener('click', () => this.toggleMobileChat());
     }
     if (navTheme) {
       navTheme.addEventListener('click', () => {
@@ -444,15 +260,9 @@ const App = {
   toggleMobileSidebar() {
     const sidebar = document.querySelector('.sidebar');
     const overlay = document.getElementById('mobileOverlay');
-    const chatPanel = document.querySelector('.chat-panel');
-    const navBtn = document.getElementById('mobileNavSidebar');
     if (!sidebar) return;
 
     const isOpen = sidebar.classList.contains('mobile-open');
-    
-    // 先关闭聊天抽屉
-    if (chatPanel) chatPanel.classList.remove('mobile-open');
-    this.updateMobileNavActive('mobileNavChat', false);
 
     if (isOpen) {
       sidebar.classList.remove('mobile-open');
@@ -466,51 +276,19 @@ const App = {
   },
 
   /**
-   * 切换移动端聊天面板抽屉
-   */
-  toggleMobileChat() {
-    const chatPanel = document.querySelector('.chat-panel');
-    const overlay = document.getElementById('mobileOverlay');
-    const sidebar = document.querySelector('.sidebar');
-    if (!chatPanel) return;
-
-    const isOpen = chatPanel.classList.contains('mobile-open');
-    
-    // 先关闭侧边栏抽屉
-    if (sidebar) sidebar.classList.remove('mobile-open');
-    this.updateMobileNavActive('mobileNavSidebar', false);
-
-    if (isOpen) {
-      chatPanel.classList.remove('mobile-open');
-      if (overlay) overlay.classList.remove('show');
-      this.updateMobileNavActive('mobileNavChat', false);
-    } else {
-      chatPanel.classList.add('mobile-open');
-      if (overlay) overlay.classList.add('show');
-      this.updateMobileNavActive('mobileNavChat', true);
-    }
-  },
-
-  /**
    * 切换移动端 TOC（本节目录）
    * 在手机端，TOC 以侧边栏抽屉形式展示
    */
   toggleMobileTOC() {
-    // 手机端没有独立的 TOC 面板，改为滚动到内容区顶部的章节目录
-    // 或者可以复用 sidebar 的抽屉模式显示 TOC
     const tocPanel = document.querySelector('.toc-panel');
     const overlay = document.getElementById('mobileOverlay');
     
     if (!tocPanel) {
-      // 没有 TOC 面板，滚动到顶部
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
-    // 用 fixed 抽屉方式显示 TOC
     const isOpen = tocPanel.classList.contains('mobile-open');
-    
-    // 先关闭其他抽屉
     this.closeAllMobileDrawers();
 
     if (!isOpen) {
@@ -540,12 +318,10 @@ const App = {
    */
   closeAllMobileDrawers() {
     const sidebar = document.querySelector('.sidebar');
-    const chatPanel = document.querySelector('.chat-panel');
     const tocPanel = document.querySelector('.toc-panel');
     const overlay = document.getElementById('mobileOverlay');
 
     if (sidebar) sidebar.classList.remove('mobile-open');
-    if (chatPanel) chatPanel.classList.remove('mobile-open');
     if (overlay) overlay.classList.remove('show');
     
     // TOC 面板恢复原状
@@ -556,8 +332,39 @@ const App = {
 
     // 清除所有底部导航高亮
     this.updateMobileNavActive('mobileNavSidebar', false);
-    this.updateMobileNavActive('mobileNavChat', false);
     this.updateMobileNavActive('mobileNavTOC', false);
+  },
+
+  /**
+   * 将当前阅读章节同步给外层站点的全局右下角 AI 助手
+   */
+  syncParentAssistant(chapter) {
+    if (!window.parent || window.parent === window) return;
+    try {
+      const contentBody = document.getElementById('contentBody');
+      let excerpt = '';
+      let headings = [];
+      if (contentBody) {
+        const clone = contentBody.cloneNode(true);
+        clone.querySelectorAll('script, style, svg').forEach(el => el.remove());
+        excerpt = (clone.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 6000);
+        headings = Array.from(contentBody.querySelectorAll('h2.section-heading, h3.sub-heading'))
+          .map(el => (el.textContent || '').replace(/\s+/g, ' ').trim())
+          .filter(Boolean)
+          .slice(0, 20);
+      }
+      window.parent.postMessage({
+        type: 'ai-agent-guide:chapter',
+        id: chapter ? chapter.id : '',
+        title: chapter ? chapter.title : 'AI Agent 通识教程',
+        num: chapter ? chapter.num : null,
+        section: chapter ? chapter.section : '',
+        headings,
+        excerpt
+      }, '*');
+    } catch (e) {
+      // 忽略跨域或 postMessage 异常
+    }
   },
 
   /**
@@ -596,13 +403,8 @@ const App = {
     const nextBtn = document.getElementById('nextChapter');
     if (nextBtn) nextBtn.disabled = false;
     
-    // 清空 AI 助手章节上下文
-    AIChat.chapterContext = { id: '', title: '', num: 0, section: '', contentText: '' };
-    AIChat.updateQuickPrompts();
-    
-    // 隐藏章节上下文徽章
-    const chatContextBadge = document.getElementById('chatContextBadge');
-    if (chatContextBadge) chatContextBadge.style.display = 'none';
+    // 同步首页状态给外层全局 AI 助手
+    this.syncParentAssistant(null);
     
     // 收起目录面板
     const layout = document.querySelector('.app-layout');
@@ -711,11 +513,8 @@ const App = {
     const breadcrumb = document.getElementById('breadcrumb');
     if (breadcrumb) breadcrumb.textContent = '首页';
 
-    // 清空 AI 助手章节上下文（回到首页）
-    const chatContextBadge = document.getElementById('chatContextBadge');
-    if (chatContextBadge) chatContextBadge.style.display = 'none';
-    AIChat.chapterContext = { id: '', title: '', num: 0, section: '', contentText: '' };
-    AIChat.updateQuickPrompts();
+    // 同步首页状态给外层全局 AI 助手
+    this.syncParentAssistant(null);
 
     const prevBtn = document.getElementById('prevChapter');
     if (prevBtn) prevBtn.disabled = true;
@@ -777,21 +576,6 @@ const App = {
       breadcrumb.innerHTML = `<span>${chapter.section}</span> → <span>第${chapter.num}章 ${chapter.title}</span>`;
     }
 
-    // 更新 AI 助手上下文
-    const chatContextTitle = document.getElementById('chatContextTitle');
-    const chatContextBadge = document.getElementById('chatContextBadge');
-    if (chatContextTitle && chatContextBadge) {
-      chatContextTitle.textContent = `第${chapter.num}章 ${chapter.title}`;
-      chatContextBadge.style.display = 'flex';
-    }
-    
-    // 更新 AIChat 的章节上下文（标题、编号等，内容在加载完成后更新）
-    AIChat.chapterContext.id = chapterId;
-    AIChat.chapterContext.title = chapter.title;
-    AIChat.chapterContext.num = chapter.num;
-    AIChat.chapterContext.section = chapter.section;
-    AIChat.updateQuickPrompts();
-
     const contentArea = document.getElementById('contentBody');
     
     // 骨架屏
@@ -830,18 +614,15 @@ const App = {
         // 后处理：步骤动画自动播放（等章节脚本执行完毕后绑定）
         setTimeout(() => this.setupStepAnimationAutoplay(), 600);
 
-        // 更新 AI 助手的章节内容上下文（内容加载完成后提取文本）
-        AIChat.updateChapterContext({
-          id: chapterId,
-          title: chapter.title,
-          num: chapter.num,
-          section: chapter.section
-        });
+        // 同步章节上下文给外层站点全局右下角 AI 助手
+        this.syncParentAssistant(chapter);
       } else {
         contentArea.innerHTML = this.getPlaceholderContent(chapter);
+        this.syncParentAssistant(chapter);
       }
     } catch (e) {
       contentArea.innerHTML = this.getPlaceholderContent(chapter);
+      this.syncParentAssistant(chapter);
     }
 
     const contentMain = document.querySelector('.content-area');

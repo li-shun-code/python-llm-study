@@ -165,38 +165,22 @@ body {
 /* ===== 主布局 ===== */
 .app-layout {
   display: grid;
-  grid-template-columns: var(--sidebar-width) 1fr var(--toc-width) var(--chat-width) 48px;
+  grid-template-columns: var(--sidebar-width) 1fr var(--toc-width) 48px;
   grid-template-rows: 100vh;
   height: 100vh;
   transition: grid-template-columns var(--transition);
 }
 
 .app-layout.sidebar-collapsed {
-  grid-template-columns: 0 1fr var(--toc-width) var(--chat-width) 48px;
-}
-
-.app-layout.chat-collapsed {
-  grid-template-columns: var(--sidebar-width) 1fr var(--toc-width) 0 48px;
-}
-
-.app-layout.sidebar-collapsed.chat-collapsed {
-  grid-template-columns: 0 1fr var(--toc-width) 0 48px;
+  grid-template-columns: 0 1fr var(--toc-width) 48px;
 }
 
 .app-layout.toc-collapsed {
-  grid-template-columns: var(--sidebar-width) 1fr 0 var(--chat-width) 48px;
-}
-
-.app-layout.toc-collapsed.chat-collapsed {
-  grid-template-columns: var(--sidebar-width) 1fr 0 0 48px;
+  grid-template-columns: var(--sidebar-width) 1fr 0 48px;
 }
 
 .app-layout.sidebar-collapsed.toc-collapsed {
-  grid-template-columns: 0 1fr 0 var(--chat-width) 48px;
-}
-
-.app-layout.sidebar-collapsed.toc-collapsed.chat-collapsed {
-  grid-template-columns: 0 1fr 0 0 48px;
+  grid-template-columns: 0 1fr 0 48px;
 }
 
 /* ===== 左侧目录栏 ===== */
@@ -4067,9 +4051,9 @@ pre .kw { color: #ff7b72; }        /* 关键字 */
   }
   .right-toolbar {
     position: fixed;
-    bottom: 16px;
+    bottom: 76px;
     right: 16px;
-    z-index: 999;
+    z-index: 90;
   }
 }
 

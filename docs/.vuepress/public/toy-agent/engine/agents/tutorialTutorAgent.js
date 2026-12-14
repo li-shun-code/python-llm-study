@@ -207,6 +207,7 @@ export class TutorialTutorAgent extends Agent {
         this.history = [];
         this.pendingQuiz = null;
         this.lessonStep = 0;
+        this.lastTrace = [];
     }
 
     name() {
@@ -214,11 +215,24 @@ export class TutorialTutorAgent extends Agent {
         return `对话学教程 · ${data.meta.num} ${data.meta.title}`;
     }
 
+    clearTrace() {
+        this.lastTrace = [];
+    }
+
+    record(type, label, detail) {
+        this.lastTrace.push({ type, label, detail });
+    }
+
+    trace() {
+        return [...this.lastTrace];
+    }
+
     reset() {
         super.reset();
         this.history = [];
         this.pendingQuiz = null;
         this.lessonStep = 0;
+        this.lastTrace = [];
     }
 
     buildSystemPrompt(data) {
